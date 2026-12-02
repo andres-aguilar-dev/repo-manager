@@ -4,12 +4,14 @@ import { fileBadge, groupFiles, KIND_COLOR, useGit } from "../store/git";
 import type { GitFile } from "../lib/ipc";
 import { basename, dirname, isMac } from "../lib/paths";
 import { useContextMenu, type MenuItem } from "./ContextMenu";
+import { HistorySection, openHistory } from "./History";
 import {
   ArrowDownIcon,
   ArrowUpIcon,
   CheckIcon,
   ChevronDownIcon,
   ChevronRightIcon,
+  CloseIcon,
   FileIcon,
   FileTypeIcon,
   GitBranchIcon,
@@ -51,6 +53,7 @@ export function GitPanel() {
         {groups.staged.length > 0 && <FileGroup group="staged" title="Staged Changes" files={groups.staged} />}
         <FileGroup group="changes" title="Changes" files={groups.changes} />
         {status.files.length === 0 && <div className="git-clean">No changes. Working tree clean.</div>}
+        <HistorySection />
       </div>
     </div>
   );
@@ -59,6 +62,7 @@ export function GitPanel() {
 function BranchHeader() {
   const status = useGit((s) => s.status)!;
   const busy = useGit((s) => s.busy);
+  const amend = useGit((s) => s.amend);
   const showMenu = useContextMenu((s) => s.show);
   const git = useGit.getState();
   const branch = status.detached ? `(detached ${status.headOid?.slice(0, 7) ?? ""})` : (status.branch ?? "");
@@ -80,7 +84,15 @@ function BranchHeader() {
         disabled: !groups.changes.length,
       },
       "separator",
+      {
+        label: "Amend Last Commit",
+        checked: amend,
+        onClick: () => git.setAmend(!amend),
+        disabled: !!status.operation || !status.headOid,
+      },
+      "separator",
       { label: "Switch Branch…", onClick: () => useApp.getState().setModal("branches") },
+      { label: "Commit History…", onClick: () => openHistory(null) },
     ];
     showMenu(r.right - 190, r.bottom + 4, items);
   };
@@ -192,10 +204,11 @@ function CommitBox({ stagedCount, changesCount }: { stagedCount: number; changes
           <CheckIcon size={14} />
           {label}
         </button>
-        <label className="amend" title="Amend the last commit">
-          <input type="checkbox" checked={amend} onChange={(e) => git.setAmend(e.target.checked)} disabled={!!op} />
-          Amend
-        </label>
+        {amend && (
+          <button className="icon-btn" title="Stop amending (back to a normal commit)" onClick={() => git.setAmend(false)}>
+            <CloseIcon size={13} />
+          </button>
+        )}
       </div>
     </div>
   );

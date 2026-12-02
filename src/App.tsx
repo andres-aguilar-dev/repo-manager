@@ -25,6 +25,7 @@ import { SettingsModal } from "./components/SettingsModal";
 import { Toasts } from "./components/Toasts";
 import { BranchPicker } from "./components/BranchPicker";
 import { QuickOpen } from "./components/QuickOpen";
+import { HistoryModal } from "./components/History";
 import { TerminalPanel } from "./components/TerminalPanel";
 import { useTerminals } from "./store/terminal";
 import { applyTerminalSettings, handlePtyExit, setExitHandler } from "./lib/terminals";
@@ -229,6 +230,7 @@ export default function App() {
       {modal === "settings" && <SettingsModal />}
       {modal === "branches" && <BranchPicker />}
       {modal === "quickOpen" && root && <QuickOpen />}
+      {modal === "history" && root && <HistoryModal />}
       <Toasts />
     </div>
   );

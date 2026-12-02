@@ -28,7 +28,22 @@ export interface DiffTab {
   error?: string;
 }
 
-export type Tab = FileTab | DiffTab;
+/** All changes of a commit (against its first parent). */
+export interface CommitTab {
+  kind: "commit";
+  id: string;
+  /** Synthetic, never a real file: "commit:<hash>". */
+  path: string;
+  hash: string;
+  title: string;
+  preview: boolean;
+  binary?: boolean;
+  error?: string;
+}
+
+export type Tab = FileTab | DiffTab | CommitTab;
+
+export const commitTabPath = (hash: string) => `commit:${hash}`;
 
 export interface Toast {
   id: number;
@@ -37,7 +52,7 @@ export interface Toast {
 }
 
 export type SidebarView = "files" | "git";
-export type Modal = null | "settings" | "quickOpen" | "branches";
+export type Modal = null | "settings" | "quickOpen" | "branches" | "history";
 
 interface AppState {
   settings: Settings;
@@ -64,6 +79,7 @@ interface AppState {
   closeFolder(): Promise<void>;
   openFile(path: string, opts?: { preview?: boolean }): Promise<void>;
   openDiff(path: string, staged: boolean, opts?: { preview?: boolean }): void;
+  openCommit(hash: string, title: string, opts?: { preview?: boolean }): void;
   pinTab(id: string): void;
   activateTab(id: string): void;
   cycleTab(delta: number): void;
@@ -333,6 +349,13 @@ export const useApp = create<AppState>((set, get) => {
       placeTab({ kind: "diff", id: tabId(), path, staged, preview });
     },
 
+    openCommit(hash, title, opts = {}) {
+      const preview = opts.preview ?? true;
+      const existing = get().tabs.find((t) => t.kind === "commit" && t.hash === hash);
+      if (existing) return focusTab(existing, preview);
+      placeTab({ kind: "commit", id: tabId(), path: commitTabPath(hash), hash, title, preview });
+    },
+
     pinTab(id) {
       set((s) => ({ tabs: s.tabs.map((t) => (t.id === id ? { ...t, preview: false } : t)) }));
       persistSession();
@@ -388,7 +411,7 @@ export const useApp = create<AppState>((set, get) => {
     async saveActive() {
       const { tabs, activeTabId, settingsPath } = get();
       const tab = tabs.find((t) => t.id === activeTabId);
-      if (!tab || tab.binary || (tab.kind === "diff" && tab.staged)) return;
+      if (!tab || tab.kind === "commit" || tab.binary || (tab.kind === "diff" && tab.staged)) return;
       try {
         if (!(await docs.saveDoc(tab.path))) return;
         if (tab.preview) get().pinTab(tab.id);

@@ -3,6 +3,7 @@ import { isMac } from "../lib/paths";
 import { TabBar } from "./TabBar";
 import { CodeEditor } from "./CodeEditor";
 import { DiffView } from "./DiffView";
+import { CommitView } from "./CommitView";
 import { ConflictBar } from "./ConflictBar";
 import { useGit } from "../store/git";
 
@@ -21,6 +22,7 @@ export function EditorArea() {
         {tab && !tab.error && tab.binary && <div className="editor-message">This file is binary and cannot be shown.</div>}
         {tab?.kind === "file" && !tab.error && !tab.binary && <CodeEditor path={tab.path} />}
         {tab?.kind === "diff" && <DiffView key={tab.id} tab={tab} />}
+        {tab?.kind === "commit" && <CommitView key={tab.id} tab={tab} />}
       </div>
     </div>
   );

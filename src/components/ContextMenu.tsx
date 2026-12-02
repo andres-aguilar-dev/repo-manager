@@ -1,7 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { create } from "zustand";
 
-export type MenuItem = { label: string; onClick: () => void; danger?: boolean; disabled?: boolean } | "separator";
+export type MenuItem =
+  | { label: string; onClick: () => void; danger?: boolean; disabled?: boolean; checked?: boolean }
+  | "separator";
 
 interface MenuState {
   menu: { x: number; y: number; items: MenuItem[] } | null;
@@ -63,6 +65,7 @@ export function ContextMenu() {
               item.onClick();
             }}
           >
+            {item.checked !== undefined && <span className="context-menu-check">{item.checked ? "✓" : ""}</span>}
             {item.label}
           </button>
         ),

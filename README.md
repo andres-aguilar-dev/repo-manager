@@ -16,9 +16,12 @@ Built with [Tauri 2](https://tauri.app) (Rust) + React + TypeScript, using [Mona
 **Git**
 - Staged / Changes / Merge Changes groups; stage, unstage and discard per file or all at once
 - Diff viewer (side by side or inline) with the working tree side editable
-- Commit with ⌘↵. If nothing is staged, **Commit All** stages everything first. Amend is supported
+- Commit with ⌘↵. If nothing is staged, **Commit All** stages everything first
 - Pull, push (publishes new branches), fetch, sync; ahead/behind counters
 - Switch or create branches (click the branch name)
+- **Commits** section with the recent history: each commit shows if it is only local (↑ not pushed), only on the remote (↓ not pulled) or in both, plus branch and tag labels. Click a commit to open its changes in a tab (changed files + diff)
+- **Commit history** window (expand button or ⋯ → Commit History): search by message, author, branch or hash, and see each commit's details and changed files
+- Amend the last commit from ⋯ → Amend Last Commit
 - **Merge conflicts**: *Accept Current / Accept Incoming / Accept Both* above each conflict, a conflict bar with accept-all and next/previous, and the file is marked as resolved automatically when you save it with no conflict markers left. Continue or abort merges, rebases and cherry-picks from the panel
 
 **Terminal**

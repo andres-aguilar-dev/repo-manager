@@ -249,8 +249,9 @@ pub async fn git_init(root: String) -> Result<(), String> {
     blocking(move || run_ok(Path::new(&root), &["init"]).map(|_| ())).await
 }
 
-/// Content of `path` at a revision: "HEAD", "INDEX", or a conflict stage
-/// ("BASE", "OURS", "THEIRS"). `None` when the file does not exist there.
+/// Content of `path` at a revision: "HEAD", "INDEX", a conflict stage
+/// ("BASE", "OURS", "THEIRS") or a commit hash. `None` when the file does not
+/// exist there.
 #[tauri::command]
 pub async fn git_file_at(root: String, path: String, rev: String) -> Result<Option<String>, String> {
     blocking(move || {
@@ -266,6 +267,7 @@ pub async fn git_file_at(root: String, path: String, rev: String) -> Result<Opti
             "BASE" => format!(":1:{rel}"),
             "OURS" => format!(":2:{rel}"),
             "THEIRS" => format!(":3:{rel}"),
+            other if is_hash(other) => format!("{other}:{rel}"),
             other => return Err(format!("Unknown revision {other}")),
         };
         let out = git(&repo.root)
@@ -456,6 +458,343 @@ pub async fn git_checkout(root: String, branch: String, create: bool) -> Result<
     .await
 }
 
+// ---- History -------------------------------------------------------------------
+
+/// A full or abbreviated commit hash. Anything else is rejected so user input
+/// can never be read as a git option or a revision expression.
+fn is_hash(s: &str) -> bool {
+    (4..=64).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// Where a commit exists relative to the upstream branch.
+#[derive(Serialize, Debug, Clone, Copy, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub enum Sync {
+    /// Only in the local branch: not pushed yet.
+    Local,
+    /// Only in the upstream branch: fetched but not pulled yet.
+    Remote,
+    /// In both.
+    Synced,
+}
+
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct CommitSummary {
+    pub hash: String,
+    pub short_hash: String,
+    pub parents: Vec<String>,
+    pub author_name: String,
+    pub author_email: String,
+    /// Author date, seconds since the epoch.
+    pub date: i64,
+    pub subject: String,
+    /// Branches and tags pointing at the commit ("HEAD -> main", "origin/main", "tag: v1").
+    pub refs: Vec<String>,
+    pub sync: Sync,
+}
+
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct GitLog {
+    pub commits: Vec<CommitSummary>,
+    pub has_more: bool,
+    /// Upstream branch the sync state is compared against ("origin/main").
+    pub upstream: Option<String>,
+    /// The repository has at least one remote.
+    pub has_remote: bool,
+}
+
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct CommitFile {
+    /// Path relative to the repository root (the new path for renames).
+    pub path: String,
+    /// Previous path for renames and copies.
+    pub old_path: Option<String>,
+    /// A, M, D, R, C or T.
+    pub status: char,
+    /// Line counts; `None` for binary files.
+    pub additions: Option<u32>,
+    pub deletions: Option<u32>,
+}
+
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct CommitDetails {
+    pub hash: String,
+    pub parents: Vec<String>,
+    pub author_name: String,
+    pub author_email: String,
+    pub author_date: i64,
+    pub committer_name: String,
+    pub committer_email: String,
+    pub committer_date: i64,
+    pub refs: Vec<String>,
+    pub subject: String,
+    /// Message without the subject line.
+    pub body: String,
+    /// Changes against the first parent (or the empty tree for a root commit).
+    pub files: Vec<CommitFile>,
+    pub sync: Sync,
+    pub upstream: Option<String>,
+}
+
+/// Which commits are only local or only on the upstream branch.
+struct SyncInfo {
+    upstream: Option<String>,
+    has_remote: bool,
+    local: std::collections::HashSet<String>,
+    remote: std::collections::HashSet<String>,
+}
+
+impl SyncInfo {
+    fn read(root: &Path) -> SyncInfo {
+        let has_remote = run_ok(root, &["remote"]).map(|r| !r.trim().is_empty()).unwrap_or(false);
+        // The upstream may be configured but gone (deleted remote branch):
+        // only use it when it resolves to a commit.
+        let upstream = run_ok(root, &["rev-parse", "--verify", "-q", "@{upstream}^{commit}"])
+            .ok()
+            .and_then(|_| run_ok(root, &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"]).ok())
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        let set = |args: &[&str]| -> std::collections::HashSet<String> {
+            run_ok(root, args)
+                .map(|out| out.lines().map(str::to_string).collect())
+                .unwrap_or_default()
+        };
+        let (local, remote) = if upstream.is_some() {
+            (set(&["rev-list", "HEAD", "^@{upstream}"]), set(&["rev-list", "@{upstream}", "^HEAD"]))
+        } else if has_remote {
+            // No upstream (new branch, detached HEAD): anything not on any
+            // remote branch has not been pushed.
+            (set(&["rev-list", "HEAD", "--not", "--remotes"]), Default::default())
+        } else {
+            Default::default()
+        };
+        SyncInfo { upstream, has_remote, local, remote }
+    }
+
+    fn of(&self, hash: &str) -> Sync {
+        if !self.has_remote || self.local.contains(hash) {
+            Sync::Local
+        } else if self.remote.contains(hash) {
+            Sync::Remote
+        } else {
+            Sync::Synced
+        }
+    }
+}
+
+fn split_refs(refs: &str) -> Vec<String> {
+    refs.split(", ").map(str::trim).filter(|r| !r.is_empty()).map(str::to_string).collect()
+}
+
+fn split_parents(parents: &str) -> Vec<String> {
+    parents.split_whitespace().map(str::to_string).collect()
+}
+
+const LOG_FIELDS: usize = 9;
+
+/// Parses `git log -z --format=%H%x1f%h%x1f%P%x1f%an%x1f%ae%x1f%at%x1f%D%x1f%s%x1f%b`.
+fn parse_log(out: &str, sync: &SyncInfo) -> Vec<(CommitSummary, String)> {
+    out.split('\0')
+        .filter_map(|rec| {
+            let rec = rec.trim_start_matches('\n');
+            let f: Vec<&str> = rec.splitn(LOG_FIELDS, '\x1f').collect();
+            if f.len() < LOG_FIELDS - 1 || f[0].is_empty() {
+                return None;
+            }
+            let hash = f[0].to_string();
+            Some((
+                CommitSummary {
+                    sync: sync.of(&hash),
+                    hash,
+                    short_hash: f[1].to_string(),
+                    parents: split_parents(f[2]),
+                    author_name: f[3].to_string(),
+                    author_email: f[4].to_string(),
+                    date: f[5].parse().unwrap_or(0),
+                    refs: split_refs(f[6]),
+                    subject: f[7].to_string(),
+                },
+                f.get(8).map(|b| b.to_string()).unwrap_or_default(),
+            ))
+        })
+        .collect()
+}
+
+/// Every word must appear in the message, author or refs, or be a prefix of the hash.
+fn matches_query(c: &CommitSummary, body: &str, words: &[String]) -> bool {
+    let hay = format!("{}\n{}\n{}\n{}\n{}", c.subject, body, c.author_name, c.author_email, c.refs.join(" ")).to_lowercase();
+    words.iter().all(|w| hay.contains(w.as_str()) || c.hash.starts_with(w.as_str()))
+}
+
+fn read_log(root: &str, skip: usize, limit: usize, query: &str) -> Result<GitLog, String> {
+    let repo = require_repo(root)?;
+    let sync = SyncInfo::read(&repo.root);
+    let empty = |sync: SyncInfo| GitLog {
+        commits: vec![],
+        has_more: false,
+        upstream: sync.upstream,
+        has_remote: sync.has_remote,
+    };
+    // A repository without commits has nothing to show (not an error).
+    if run_ok(&repo.root, &["rev-parse", "--verify", "-q", "HEAD^{commit}"]).is_err() {
+        return Ok(empty(sync));
+    }
+
+    let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+    let searching = !words.is_empty();
+    let format = if searching {
+        "--format=%H%x1f%h%x1f%P%x1f%an%x1f%ae%x1f%at%x1f%D%x1f%s%x1f%b"
+    } else {
+        "--format=%H%x1f%h%x1f%P%x1f%an%x1f%ae%x1f%at%x1f%D%x1f%s"
+    };
+    let mut args: Vec<String> = vec!["log".into(), "--date-order".into(), "-z".into(), format.into()];
+    if !searching {
+        // Without a search git can page for us. One extra tells if there is more.
+        args.push(format!("--skip={skip}"));
+        args.push(format!("--max-count={}", limit + 1));
+    }
+    args.push("HEAD".into());
+    if sync.upstream.is_some() {
+        // Include incoming commits (fetched, not pulled yet).
+        args.push("@{upstream}".into());
+    }
+    args.push("--".into());
+    let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
+    let out = run_ok(&repo.root, &arg_refs)?;
+
+    let mut commits: Vec<CommitSummary> = parse_log(&out, &sync)
+        .into_iter()
+        .filter(|(c, body)| !searching || matches_query(c, body, &words))
+        .map(|(c, _)| c)
+        .collect();
+    if searching {
+        commits = commits.into_iter().skip(skip).collect();
+    }
+    let has_more = commits.len() > limit;
+    commits.truncate(limit);
+    Ok(GitLog {
+        commits,
+        has_more,
+        upstream: sync.upstream,
+        has_remote: sync.has_remote,
+    })
+}
+
+/// Parses `--name-status -z` and `--numstat -z` of the same diff.
+fn parse_commit_files(name_status: &str, numstat: &str) -> Vec<CommitFile> {
+    let mut files = Vec::new();
+    let mut ns = name_status.split('\0').filter(|s| !s.is_empty());
+    while let Some(code) = ns.next() {
+        let status = code.chars().next().unwrap_or('M');
+        let renamed = matches!(status, 'R' | 'C');
+        let first = ns.next().unwrap_or_default().to_string();
+        let (old_path, path) = if renamed {
+            (Some(first), ns.next().unwrap_or_default().to_string())
+        } else {
+            (None, first)
+        };
+        files.push(CommitFile {
+            path,
+            old_path,
+            status,
+            additions: None,
+            deletions: None,
+        });
+    }
+
+    // numstat: "add\tdel\tpath\0", or for renames "add\tdel\t\0old\0new\0".
+    let mut parts = numstat.split('\0');
+    let mut i = 0;
+    while let Some(entry) = parts.next() {
+        if entry.is_empty() {
+            continue;
+        }
+        let mut cols = entry.splitn(3, '\t');
+        let (add, del, path) = (cols.next(), cols.next(), cols.next().unwrap_or(""));
+        if path.is_empty() {
+            parts.next();
+            parts.next();
+        }
+        if let Some(file) = files.get_mut(i) {
+            file.additions = add.and_then(|a| a.parse().ok());
+            file.deletions = del.and_then(|d| d.parse().ok());
+        }
+        i += 1;
+    }
+    files
+}
+
+fn read_commit(root: &str, hash: &str) -> Result<CommitDetails, String> {
+    if !is_hash(hash) {
+        return Err(format!("Invalid commit {hash}"));
+    }
+    let repo = require_repo(root)?;
+    let spec = format!("{hash}^{{commit}}");
+    let out = run_ok(
+        &repo.root,
+        &[
+            "show",
+            "-s",
+            "--format=%H%x00%P%x00%an%x00%ae%x00%at%x00%cn%x00%ce%x00%ct%x00%D%x00%B",
+            &spec,
+            "--",
+        ],
+    )?;
+    let f: Vec<&str> = out.splitn(10, '\0').collect();
+    if f.len() < 10 {
+        return Err("Could not read the commit".into());
+    }
+    let full = f[0].trim().to_string();
+    let parents = split_parents(f[1]);
+    let message = f[9].trim_end();
+    let (subject, body) = match message.split_once('\n') {
+        Some((s, b)) => (s.trim().to_string(), b.trim().to_string()),
+        None => (message.trim().to_string(), String::new()),
+    };
+
+    let diff = |kind: &str| -> Result<String, String> {
+        match parents.first() {
+            Some(parent) => run_ok(&repo.root, &["diff", "--no-ext-diff", "-M", "-z", kind, parent, &full, "--"]),
+            None => run_ok(&repo.root, &["diff-tree", "--root", "--no-commit-id", "-r", "-M", "-z", kind, &full, "--"]),
+        }
+    };
+    let files = parse_commit_files(&diff("--name-status")?, &diff("--numstat")?);
+    let sync = SyncInfo::read(&repo.root);
+
+    Ok(CommitDetails {
+        sync: sync.of(&full),
+        upstream: sync.upstream,
+        hash: full,
+        parents,
+        author_name: f[2].to_string(),
+        author_email: f[3].to_string(),
+        author_date: f[4].parse().unwrap_or(0),
+        committer_name: f[5].to_string(),
+        committer_email: f[6].to_string(),
+        committer_date: f[7].parse().unwrap_or(0),
+        refs: split_refs(f[8]),
+        subject,
+        body,
+        files,
+    })
+}
+
+/// Commits reachable from HEAD and its upstream, newest first. `query`
+/// filters by message, author, ref or hash (all words must match).
+#[tauri::command]
+pub async fn git_log(root: String, skip: usize, limit: usize, query: String) -> Result<GitLog, String> {
+    blocking(move || read_log(&root, skip, limit.clamp(1, 100_000), &query)).await
+}
+
+#[tauri::command]
+pub async fn git_commit_details(root: String, hash: String) -> Result<CommitDetails, String> {
+    blocking(move || read_commit(&root, &hash)).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -542,5 +881,170 @@ mod tests {
         assert_eq!(status.files.len(), 1);
         assert!(status.files[0].conflict);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A throwaway repository driven with the git CLI.
+    struct TempRepo(PathBuf);
+
+    impl TempRepo {
+        fn new(name: &str) -> TempRepo {
+            let dir = std::env::temp_dir().join(format!("rm-git-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            TempRepo(dir)
+        }
+        fn path(&self) -> &str {
+            self.0.to_str().unwrap()
+        }
+        fn git(&self, args: &[&str]) -> String {
+            let out = Command::new("git")
+                .args(["-c", "user.name=Test", "-c", "user.email=t@t", "-c", "init.defaultBranch=main"])
+                .args(args)
+                .current_dir(&self.0)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+            String::from_utf8_lossy(&out.stdout).trim().to_string()
+        }
+        fn commit(&self, file: &str, content: &str, message: &str) -> String {
+            std::fs::write(self.0.join(file), content).unwrap();
+            self.git(&["add", "-A"]);
+            self.git(&["commit", "-qm", message]);
+            self.git(&["rev-parse", "HEAD"])
+        }
+    }
+
+    impl Drop for TempRepo {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn hashes_only() {
+        assert!(is_hash("1b8806b"));
+        assert!(is_hash("1b8806bd2a52bf0b0c7c3c5f0d0b6f3c4f6b8c9d"));
+        assert!(!is_hash("abc"));
+        assert!(!is_hash("--output=x"));
+        assert!(!is_hash("HEAD~1"));
+        assert!(!is_hash("1b8806b^"));
+    }
+
+    #[test]
+    fn log_of_empty_repo() {
+        let repo = TempRepo::new("empty");
+        repo.git(&["init", "-q"]);
+        let log = read_log(repo.path(), 0, 50, "").unwrap();
+        assert!(log.commits.is_empty());
+        assert!(!log.has_more);
+    }
+
+    #[test]
+    fn log_without_remote_is_all_local() {
+        let repo = TempRepo::new("noremote");
+        repo.git(&["init", "-q"]);
+        repo.commit("a.txt", "1\n", "first");
+        repo.commit("a.txt", "2\n", "second\n\nLonger body\nwith lines");
+        let log = read_log(repo.path(), 0, 50, "").unwrap();
+        assert_eq!(log.commits.len(), 2);
+        assert_eq!(log.commits[0].subject, "second");
+        assert_eq!(log.commits[1].parents.len(), 0);
+        assert!(log.commits.iter().all(|c| c.sync == Sync::Local));
+        assert!(log.upstream.is_none());
+
+        // Paging.
+        let page = read_log(repo.path(), 0, 1, "").unwrap();
+        assert_eq!(page.commits.len(), 1);
+        assert!(page.has_more);
+        let page2 = read_log(repo.path(), 1, 1, "").unwrap();
+        assert_eq!(page2.commits[0].subject, "first");
+        assert!(!page2.has_more);
+
+        // Search covers the body and is case-insensitive.
+        let found = read_log(repo.path(), 0, 50, "LONGER body").unwrap();
+        assert_eq!(found.commits.len(), 1);
+        assert_eq!(found.commits[0].subject, "second");
+        assert!(read_log(repo.path(), 0, 50, "nothing-like-this").unwrap().commits.is_empty());
+
+        // Hashes match by prefix, not anywhere inside.
+        let hash = &log.commits[1].hash;
+        let by_hash = read_log(repo.path(), 0, 50, &hash[..7]).unwrap();
+        assert_eq!(by_hash.commits.len(), 1);
+        assert_eq!(&by_hash.commits[0].hash, hash);
+        assert!(read_log(repo.path(), 0, 50, &hash[1..8]).unwrap().commits.is_empty());
+    }
+
+    #[test]
+    fn log_marks_local_remote_and_synced() {
+        let remote = TempRepo::new("bare");
+        remote.git(&["init", "-q", "--bare"]);
+        let a = TempRepo::new("clone-a");
+        a.git(&["init", "-q"]);
+        a.git(&["remote", "add", "origin", remote.path()]);
+        let shared = a.commit("f.txt", "1\n", "shared");
+        a.git(&["push", "-q", "-u", "origin", "main"]);
+
+        // Someone else pushes a commit.
+        let b = TempRepo::new("clone-b");
+        b.git(&["clone", "-q", remote.path(), "."]);
+        let incoming = b.commit("g.txt", "x\n", "incoming");
+        b.git(&["push", "-q"]);
+
+        // A commits without pushing, then fetches.
+        let outgoing = a.commit("f.txt", "2\n", "outgoing");
+        a.git(&["fetch", "-q"]);
+
+        let log = read_log(a.path(), 0, 50, "").unwrap();
+        assert_eq!(log.upstream.as_deref(), Some("origin/main"));
+        let sync_of = |h: &str| log.commits.iter().find(|c| c.hash == h).map(|c| c.sync);
+        assert_eq!(sync_of(&shared), Some(Sync::Synced));
+        assert_eq!(sync_of(&outgoing), Some(Sync::Local));
+        assert_eq!(sync_of(&incoming), Some(Sync::Remote));
+        assert!(log.commits.iter().any(|c| c.refs.iter().any(|r| r == "origin/main")));
+
+        // A new branch without upstream: commits not on any remote are local.
+        a.git(&["switch", "-qc", "feature"]);
+        let feature = a.commit("h.txt", "y\n", "feature work");
+        let log = read_log(a.path(), 0, 50, "").unwrap();
+        assert!(log.upstream.is_none());
+        let sync_of = |h: &str| log.commits.iter().find(|c| c.hash == h).map(|c| c.sync);
+        assert_eq!(sync_of(&feature), Some(Sync::Local));
+        assert_eq!(sync_of(&outgoing), Some(Sync::Local));
+        assert_eq!(sync_of(&shared), Some(Sync::Synced));
+    }
+
+    #[test]
+    fn commit_details_with_files() {
+        let repo = TempRepo::new("details");
+        repo.git(&["init", "-q"]);
+        let root_commit = repo.commit("a.txt", "1\n2\n3\n4\n5\n6\n7\n8\n", "root");
+        std::fs::write(repo.0.join("bin.dat"), [0u8, 1, 2, 3]).unwrap();
+        std::fs::write(repo.0.join("a.txt"), "1\n2\n3\n4\n5\n6\n7\nseven\neight\n").unwrap();
+        repo.git(&["mv", "a.txt", "b.txt"]);
+        repo.git(&["add", "-A"]);
+        repo.git(&["commit", "-qm", "rename and binary\n\nDetails here."]);
+        let head = repo.git(&["rev-parse", "HEAD"]);
+
+        let root = read_commit(repo.path(), &root_commit).unwrap();
+        assert!(root.parents.is_empty());
+        assert_eq!(root.files.len(), 1);
+        assert_eq!(root.files[0].status, 'A');
+        assert_eq!(root.files[0].additions, Some(8));
+
+        let c = read_commit(repo.path(), &head[..10]).unwrap();
+        assert_eq!(c.hash, head);
+        assert_eq!(c.subject, "rename and binary");
+        assert_eq!(c.body, "Details here.");
+        assert_eq!(c.author_name, "Test");
+        assert_eq!(c.sync, Sync::Local);
+        let bin = c.files.iter().find(|f| f.path == "bin.dat").unwrap();
+        assert_eq!(bin.status, 'A');
+        assert_eq!(bin.additions, None);
+        let renamed = c.files.iter().find(|f| f.path == "b.txt").unwrap();
+        assert_eq!(renamed.status, 'R');
+        assert_eq!(renamed.old_path.as_deref(), Some("a.txt"));
+        assert_eq!((renamed.additions, renamed.deletions), (Some(2), Some(1)));
+
+        assert!(read_commit(repo.path(), "HEAD").is_err());
     }
 }

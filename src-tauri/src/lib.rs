@@ -126,6 +126,8 @@ pub fn run() {
             git::git_operation,
             git::git_branches,
             git::git_checkout,
+            git::git_log,
+            git::git_commit_details,
             pty::pty_spawn,
             pty::pty_write,
             pty::pty_resize,

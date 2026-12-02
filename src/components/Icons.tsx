@@ -174,6 +174,27 @@ export const MaximizeIcon = make(
     <path d="m18 15-6-6-6 6" />
   </>,
 );
+export const GitCommitIcon = make(
+  <>
+    <circle cx="12" cy="12" r="3" />
+    <line x1="3" x2="9" y1="12" y2="12" />
+    <line x1="15" x2="21" y1="12" y2="12" />
+  </>,
+);
+export const ExpandIcon = make(
+  <>
+    <path d="M15 3h6v6" />
+    <path d="M9 21H3v-6" />
+    <path d="m21 3-7 7" />
+    <path d="m3 21 7-7" />
+  </>,
+);
+export const CopyIcon = make(
+  <>
+    <rect width="14" height="14" x="8" y="8" rx="2" />
+    <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
+  </>,
+);
 export const SearchIcon = make(
   <>
     <circle cx="11" cy="11" r="8" />

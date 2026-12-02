@@ -65,7 +65,60 @@ export interface GitBranch {
   remote: boolean;
 }
 
-export type GitRev = "HEAD" | "INDEX" | "BASE" | "OURS" | "THEIRS";
+/** A named revision or a commit hash. */
+export type GitRev = "HEAD" | "INDEX" | "BASE" | "OURS" | "THEIRS" | (string & {});
+
+/** local: not pushed yet; remote: fetched but not pulled yet; synced: in both. */
+export type CommitSync = "local" | "remote" | "synced";
+
+export interface CommitSummary {
+  hash: string;
+  shortHash: string;
+  parents: string[];
+  authorName: string;
+  authorEmail: string;
+  /** Author date in seconds since the epoch. */
+  date: number;
+  subject: string;
+  /** "HEAD -> main", "origin/main", "tag: v1"... */
+  refs: string[];
+  sync: CommitSync;
+}
+
+export interface GitLog {
+  commits: CommitSummary[];
+  hasMore: boolean;
+  upstream: string | null;
+  hasRemote: boolean;
+}
+
+export interface CommitFile {
+  /** Relative to the repository root. */
+  path: string;
+  oldPath: string | null;
+  /** A, M, D, R, C or T. */
+  status: string;
+  /** null for binary files. */
+  additions: number | null;
+  deletions: number | null;
+}
+
+export interface CommitDetails {
+  hash: string;
+  parents: string[];
+  authorName: string;
+  authorEmail: string;
+  authorDate: number;
+  committerName: string;
+  committerEmail: string;
+  committerDate: number;
+  refs: string[];
+  subject: string;
+  body: string;
+  files: CommitFile[];
+  sync: CommitSync;
+  upstream: string | null;
+}
 
 export const gitApi = {
   status: (root: string) => invoke<GitStatus>("git_status", { root }),
@@ -81,6 +134,8 @@ export const gitApi = {
   operation: (root: string, action: "continue" | "abort") => invoke<void>("git_operation", { root, action }),
   branches: (root: string) => invoke<GitBranch[]>("git_branches", { root }),
   checkout: (root: string, branch: string, create: boolean) => invoke<void>("git_checkout", { root, branch, create }),
+  log: (root: string, skip: number, limit: number, query = "") => invoke<GitLog>("git_log", { root, skip, limit, query }),
+  commitDetails: (root: string, hash: string) => invoke<CommitDetails>("git_commit_details", { root, hash }),
 };
 
 export const ptyApi = {
