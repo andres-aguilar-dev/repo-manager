@@ -683,6 +683,20 @@ button.status-item:hover {
   height: 26px;
   padding: 0 6px;
 }
+.zoom-control {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.zoom-control .btn {
+  width: 28px;
+  padding: 0;
+}
+.zoom-value {
+  min-width: 44px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
 .settings-row input[type="checkbox"] {
   accent-color: var(--accent);
   width: 15px;

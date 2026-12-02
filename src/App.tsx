@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { Allotment } from "allotment";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { message } from "@tauri-apps/plugin-dialog";
 import "allotment/dist/style.css";
 import "./styles.css";
@@ -11,6 +12,7 @@ import { useGit } from "./store/git";
 import { monaco } from "./lib/monaco";
 import { applyCssTheme, getTheme } from "./lib/themes";
 import { basename, isMac } from "./lib/paths";
+import { zoomFactor } from "./lib/settings";
 import { hasConflictMarkers } from "./lib/conflicts";
 import * as docs from "./lib/docs";
 import type { FsChange } from "./lib/ipc";
@@ -51,6 +53,10 @@ function useGlobalShortcuts() {
       else if (mod && e.shiftKey && key === "g") app.setSidebar("git");
       else if (mod && key === ",") app.setModal(app.modal === "settings" ? null : "settings");
       else if (mod && !e.shiftKey && key === "p") app.setModal(app.modal === "quickOpen" ? null : "quickOpen");
+      // "+" and "=" share a key on US layouts; "+" has its own key on Spanish ones.
+      else if (mod && !e.altKey && (e.key === "=" || e.key === "+")) app.zoom(1);
+      else if (mod && !e.altKey && (e.key === "-" || e.key === "_")) app.zoom(-1);
+      else if (mod && !e.altKey && !e.shiftKey && e.key === "0") app.zoom(0);
       else if ((mod && e.shiftKey && e.key === "]") || (e.ctrlKey && e.key === "Tab" && !e.shiftKey)) app.cycleTab(1);
       else if ((mod && e.shiftKey && e.key === "[") || (e.ctrlKey && e.key === "Tab" && e.shiftKey)) app.cycleTab(-1);
       else handled = false;
@@ -63,6 +69,24 @@ function useGlobalShortcuts() {
     // Capture phase: runs before Monaco and xterm handle the key.
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, []);
+}
+
+/** Applies the zoom level and handles View > Zoom In/Out/Actual Size from the menu. */
+function useZoom(level: number) {
+  useEffect(() => {
+    getCurrentWebview()
+      .setZoom(zoomFactor(level))
+      .catch(() => {});
+  }, [level]);
+
+  useEffect(() => {
+    const unlisten = listen<"in" | "out" | "reset">("zoom", ({ payload }) =>
+      useApp.getState().zoom(payload === "in" ? 1 : payload === "out" ? -1 : 0),
+    );
+    return () => {
+      unlisten.then((fn) => fn());
+    };
   }, []);
 }
 
@@ -164,6 +188,7 @@ export default function App() {
   }, [settings]);
 
   useGlobalShortcuts();
+  useZoom(settings.zoomLevel);
   useFsEvents();
   useAutoResolve();
   useTerminalEvents();

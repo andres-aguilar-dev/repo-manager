@@ -28,6 +28,7 @@ Built with [Tauri 2](https://tauri.app) (Rust) + React + TypeScript, using [Mona
 **Look and feel**
 - Minimal UI with four themes: Midnight and One Dark (dark), GitHub Light and Solarized Light (light)
 - Sidebar on the left or right; settings UI plus an editable `settings.json`
+- Zoom the whole window with ⌘+ / ⌘− (⌘0 resets); the level is remembered
 
 ## Keyboard shortcuts
 
@@ -40,6 +41,7 @@ Built with [Tauri 2](https://tauri.app) (Rust) + React + TypeScript, using [Mona
 | Next / previous tab | ⌃Tab / ⌃⇧Tab (or ⌘⇧] / ⌘⇧[) |
 | Files / Git sidebar | ⌘⇧E / ⌘⇧G |
 | Toggle sidebar | ⌘B |
+| Zoom in / out / reset | ⌘+ (or ⌘=) / ⌘− / ⌘0 |
 | Toggle terminal | ⌘J or ⌃\` |
 | New terminal | ⌃⇧\` |
 | Split terminal (terminal focused) | ⌘\\ |
@@ -97,6 +99,7 @@ Settings live in `~/Library/Application Support/dev.repomanager.editor/settings.
   "theme": "midnight",
   "sidebarSide": "left",
   "terminalPosition": "bottom",
+  "zoomLevel": 0,
   "editorFontSize": 13,
   "editorFontFamily": "Menlo, \"SF Mono\", monospace",
   "editorLineHeight": 20,

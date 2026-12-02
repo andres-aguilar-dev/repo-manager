@@ -7,6 +7,8 @@ export interface Settings {
   sidebarSide: "left" | "right";
   /** Where the terminal panel opens. */
   terminalPosition: "bottom" | "right";
+  /** Window zoom: 0 is 100%, each step is 10% (Cmd+= / Cmd+- / Cmd+0). */
+  zoomLevel: number;
   editorFontSize: number;
   editorFontFamily: string;
   editorLineHeight: number;
@@ -24,10 +26,17 @@ export interface Settings {
   diffSideBySide: boolean;
 }
 
+export const MIN_ZOOM_LEVEL = -5;
+export const MAX_ZOOM_LEVEL = 10;
+
+/** Webview scale factor for a zoom level. */
+export const zoomFactor = (level: number) => Math.round(1.1 ** level * 100) / 100;
+
 export const DEFAULT_SETTINGS: Settings = {
   theme: "midnight",
   sidebarSide: "left",
   terminalPosition: "bottom",
+  zoomLevel: 0,
   editorFontSize: 13,
   editorFontFamily: 'Menlo, "SF Mono", Monaco, "Cascadia Code", "Fira Code", Consolas, monospace',
   editorLineHeight: 20,
@@ -58,6 +67,7 @@ export function normalizeSettings(raw: unknown): Settings {
     theme: THEMES.some((t) => t.id === r.theme) ? (r.theme as string) : d.theme,
     sidebarSide: oneOf(r.sidebarSide, ["left", "right"] as const) ?? d.sidebarSide,
     terminalPosition: oneOf(r.terminalPosition, ["bottom", "right"] as const) ?? d.terminalPosition,
+    zoomLevel: num(r.zoomLevel, MIN_ZOOM_LEVEL, MAX_ZOOM_LEVEL) ?? d.zoomLevel,
     editorFontSize: num(r.editorFontSize, 8, 40) ?? d.editorFontSize,
     editorFontFamily: str(r.editorFontFamily) || d.editorFontFamily,
     editorLineHeight: num(r.editorLineHeight, 0, 80) ?? d.editorLineHeight,

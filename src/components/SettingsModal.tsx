@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { useApp } from "../store/app";
 import { THEMES } from "../lib/themes";
-import { DEFAULT_SETTINGS, type Settings } from "../lib/settings";
+import { DEFAULT_SETTINGS, MAX_ZOOM_LEVEL, MIN_ZOOM_LEVEL, zoomFactor, type Settings } from "../lib/settings";
 import { CloseIcon } from "./Icons";
 
 export function SettingsModal() {
@@ -59,6 +59,19 @@ export function SettingsModal() {
               THEMES.map((t) => [t.id, `${t.name} (${t.kind === "dark" ? "dark" : "light"})`]),
             )}
           </Row>
+          {/* A div, not a <label>: clicking the label text would press the first button. */}
+          <div className="settings-row">
+            <span>Zoom</span>
+            <span className="zoom-control">
+              <button className="btn" onClick={() => useApp.getState().zoom(-1)} disabled={settings.zoomLevel <= MIN_ZOOM_LEVEL}>
+                −
+              </button>
+              <span className="zoom-value">{Math.round(zoomFactor(settings.zoomLevel) * 100)}%</span>
+              <button className="btn" onClick={() => useApp.getState().zoom(1)} disabled={settings.zoomLevel >= MAX_ZOOM_LEVEL}>
+                +
+              </button>
+            </span>
+          </div>
           <Row label="Sidebar position">
             {select("sidebarSide", [
               ["left", "Left"],

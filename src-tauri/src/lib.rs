@@ -48,6 +48,16 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::
             &PredefinedMenuItem::paste(app, None)?,
         ],
     )?;
+    let view = Submenu::with_items(
+        app,
+        "View",
+        true,
+        &[
+            &MenuItem::with_id(app, "zoom-in", "Zoom In", true, Some("CmdOrCtrl+="))?,
+            &MenuItem::with_id(app, "zoom-out", "Zoom Out", true, Some("CmdOrCtrl+-"))?,
+            &MenuItem::with_id(app, "zoom-reset", "Actual Size", true, Some("CmdOrCtrl+0"))?,
+        ],
+    )?;
     let window = Submenu::with_items(
         app,
         "Window",
@@ -59,7 +69,7 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::
             &PredefinedMenuItem::fullscreen(app, None)?,
         ],
     )?;
-    Menu::with_items(app, &[&app_menu, &edit, &window])
+    Menu::with_items(app, &[&app_menu, &edit, &view, &window])
 }
 
 pub fn run() {
@@ -76,10 +86,14 @@ pub fn run() {
                 let menu = build_menu(_app.handle())?;
                 _app.set_menu(menu)?;
                 _app.on_menu_event(|app, event| {
-                    if event.id() == "quit" {
-                        use tauri::Emitter;
-                        let _ = app.emit("quit-requested", ());
-                    }
+                    use tauri::Emitter;
+                    let _ = match event.id().as_ref() {
+                        "quit" => app.emit("quit-requested", ()),
+                        "zoom-in" => app.emit("zoom", "in"),
+                        "zoom-out" => app.emit("zoom", "out"),
+                        "zoom-reset" => app.emit("zoom", "reset"),
+                        _ => Ok(()),
+                    };
                 });
             }
             Ok(())

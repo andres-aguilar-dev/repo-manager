@@ -4,7 +4,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import * as docs from "../lib/docs";
 import { appApi, errorMessage, fsApi, settingsApi } from "../lib/ipc";
 import { basename, isInside } from "../lib/paths";
-import { DEFAULT_SETTINGS, normalizeSettings, type Settings } from "../lib/settings";
+import { DEFAULT_SETTINGS, MAX_ZOOM_LEVEL, MIN_ZOOM_LEVEL, normalizeSettings, type Settings } from "../lib/settings";
 import { useTree } from "./tree";
 
 export interface FileTab {
@@ -57,6 +57,8 @@ interface AppState {
 
   init(): Promise<void>;
   updateSettings(patch: Partial<Settings>): Promise<void>;
+  /** +1 zooms in, -1 zooms out, 0 resets to 100%. */
+  zoom(direction: 1 | -1 | 0): void;
   reloadSettings(): Promise<void>;
   openFolder(path?: string): Promise<void>;
   closeFolder(): Promise<void>;
@@ -254,6 +256,12 @@ export const useApp = create<AppState>((set, get) => {
       } catch (e) {
         get().toast(`Could not save settings: ${errorMessage(e)}`, "error");
       }
+    },
+
+    zoom(direction) {
+      const current = get().settings.zoomLevel;
+      const next = direction === 0 ? 0 : Math.min(MAX_ZOOM_LEVEL, Math.max(MIN_ZOOM_LEVEL, Math.round(current) + direction));
+      if (next !== current) get().updateSettings({ zoomLevel: next });
     },
 
     async reloadSettings() {
