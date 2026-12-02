@@ -1,6 +1,6 @@
 [package]
 name = "repo-manager"
-version = "0.1.0"
+version = "0.1.1"
 description = "A lightweight code editor focused on files, git and terminals"
 edition = "2021"
 
