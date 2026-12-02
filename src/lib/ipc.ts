@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 
 export interface DirEntry {
   name: string;
@@ -81,6 +81,17 @@ export const gitApi = {
   operation: (root: string, action: "continue" | "abort") => invoke<void>("git_operation", { root, action }),
   branches: (root: string) => invoke<GitBranch[]>("git_branches", { root }),
   checkout: (root: string, branch: string, create: boolean) => invoke<void>("git_checkout", { root, branch, create }),
+};
+
+export const ptyApi = {
+  spawn: (cwd: string, shell: string | null, cols: number, rows: number, onData: (data: string) => void) => {
+    const channel = new Channel<string>();
+    channel.onmessage = onData;
+    return invoke<number>("pty_spawn", { cwd, shell, cols, rows, onData: channel });
+  },
+  write: (id: number, data: string) => invoke<void>("pty_write", { id, data }),
+  resize: (id: number, cols: number, rows: number) => invoke<void>("pty_resize", { id, cols, rows }),
+  kill: (id: number) => invoke<void>("pty_kill", { id }),
 };
 
 export const appApi = {

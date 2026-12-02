@@ -22,6 +22,9 @@ import { ContextMenu } from "./components/ContextMenu";
 import { SettingsModal } from "./components/SettingsModal";
 import { Toasts } from "./components/Toasts";
 import { BranchPicker } from "./components/BranchPicker";
+import { TerminalPanel } from "./components/TerminalPanel";
+import { useTerminals } from "./store/terminal";
+import { applyTerminalSettings, handlePtyExit, setExitHandler } from "./lib/terminals";
 
 function useGlobalShortcuts() {
   useEffect(() => {
@@ -36,7 +39,13 @@ function useGlobalShortcuts() {
       else if (mod && !e.shiftKey && key === "w") {
         if (app.activeTabId) app.closeTab(app.activeTabId);
       } else if (mod && !e.shiftKey && key === "b") app.toggleSidebar();
-      else if ((mod && !e.shiftKey && key === "j") || (e.ctrlKey && e.key === "`")) app.togglePanel();
+      else if ((mod && !e.shiftKey && key === "j") || (e.ctrlKey && !e.shiftKey && e.key === "`")) app.togglePanel();
+      else if (e.ctrlKey && e.shiftKey && (e.key === "`" || e.key === "~")) {
+        app.togglePanel(true);
+        useTerminals.getState().newTerminal();
+      } else if (mod && e.key === "\\" && document.activeElement?.closest(".terminal-panel")) {
+        useTerminals.getState().split();
+      }
       else if (mod && e.shiftKey && key === "e") app.setSidebar("files");
       else if (mod && e.shiftKey && key === "g") app.setSidebar("git");
       else if (mod && key === ",") app.setModal(app.modal === "settings" ? null : "settings");
@@ -53,6 +62,16 @@ function useGlobalShortcuts() {
     // Capture phase: runs before Monaco and xterm handle the key.
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, []);
+}
+
+function useTerminalEvents() {
+  useEffect(() => {
+    setExitHandler((id) => useTerminals.getState().close(id));
+    const unlisten = listen<{ id: number }>("pty-exit", ({ payload }) => handlePtyExit(payload.id));
+    return () => {
+      unlisten.then((fn) => fn());
+    };
   }, []);
 }
 
@@ -117,6 +136,9 @@ export default function App() {
   const sidebarSide = useApp((s) => s.settings.sidebarSide);
   const sidebarVisible = useApp((s) => s.sidebarVisible);
   const modal = useApp((s) => s.modal);
+  const settings = useApp((s) => s.settings);
+  const panelVisible = useApp((s) => s.panelVisible);
+  const terminalPosition = settings.terminalPosition;
 
   useEffect(() => {
     useApp.getState().init();
@@ -129,11 +151,18 @@ export default function App() {
 
   useEffect(() => {
     if (root) useGit.getState().reset();
+    // Terminals belong to the folder they were opened in.
+    return () => useTerminals.getState().closeAll();
   }, [root]);
+
+  useEffect(() => {
+    applyTerminalSettings(settings);
+  }, [settings]);
 
   useGlobalShortcuts();
   useFsEvents();
   useAutoResolve();
+  useTerminalEvents();
   useCloseGuard();
 
   const sidebar = (
@@ -143,7 +172,18 @@ export default function App() {
   );
   const main = (
     <Allotment.Pane key="main" minSize={320}>
-      {root ? <EditorArea /> : <Welcome />}
+      {root ? (
+        <Allotment key={terminalPosition} vertical={terminalPosition === "bottom"} proportionalLayout={false} separator>
+          <Allotment.Pane minSize={160}>
+            <EditorArea />
+          </Allotment.Pane>
+          <Allotment.Pane preferredSize={terminalPosition === "bottom" ? 280 : 460} minSize={120} visible={panelVisible}>
+            {panelVisible && <TerminalPanel />}
+          </Allotment.Pane>
+        </Allotment>
+      ) : (
+        <Welcome />
+      )}
     </Allotment.Pane>
   );
 

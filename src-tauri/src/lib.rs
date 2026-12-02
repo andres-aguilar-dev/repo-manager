@@ -1,6 +1,7 @@
 mod env;
 mod fs;
 mod git;
+mod pty;
 mod settings;
 mod watcher;
 
@@ -22,6 +23,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .manage(watcher::WatchState::default())
+        .manage(pty::PtyState::default())
         .invoke_handler(tauri::generate_handler![
             initial_folder,
             fs::list_dir,
@@ -50,6 +52,10 @@ pub fn run() {
             git::git_operation,
             git::git_branches,
             git::git_checkout,
+            pty::pty_spawn,
+            pty::pty_write,
+            pty::pty_resize,
+            pty::pty_kill,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Repo Manager");

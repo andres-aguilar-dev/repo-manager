@@ -1088,3 +1088,74 @@ button.status-item:hover {
   font-style: italic;
   opacity: 0.8;
 }
+
+/* ---- Terminal panel ------------------------------------------------------------- */
+
+.terminal-panel {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-side);
+}
+.panel-header {
+  height: 32px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  padding: 0 6px 0 8px;
+  gap: 6px;
+  border-bottom: 1px solid var(--border);
+}
+.panel-tabs {
+  display: flex;
+  gap: 2px;
+  overflow-x: auto;
+  min-width: 0;
+}
+.panel-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 5px;
+  color: var(--fg-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.panel-tab:hover {
+  color: var(--fg);
+  background: var(--bg-hover);
+}
+.panel-tab.active {
+  color: var(--fg);
+  background: var(--bg-active);
+}
+.panel-actions {
+  margin-left: auto;
+  display: flex;
+  gap: 1px;
+}
+.panel-body {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
+.terminal-view {
+  height: 100%;
+  padding: 4px 0 0 10px;
+  opacity: 0.85;
+}
+.terminal-view.active {
+  opacity: 1;
+}
+.xterm-host {
+  height: 100%;
+  width: 100%;
+}
+.xterm .xterm-viewport {
+  background-color: transparent !important;
+}
+.xterm .xterm-viewport::-webkit-scrollbar-thumb {
+  background-color: color-mix(in srgb, var(--fg-muted) 22%, transparent);
+}
