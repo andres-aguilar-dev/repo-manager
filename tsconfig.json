@@ -12,7 +12,10 @@
     "isolatedModules": true,
     "skipLibCheck": true,
     "resolveJsonModule": true,
-    "types": ["vite/client", "node"]
+    "types": ["vite/client", "node"],
+    "paths": {
+      "monaco-esm/*": ["./node_modules/monaco-editor/esm/vs/*"]
+    }
   },
   "include": ["src", "vite.config.ts"]
 }

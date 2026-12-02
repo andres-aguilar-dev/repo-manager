@@ -1,3 +1,137 @@
+import { useEffect } from "react";
+import { Allotment } from "allotment";
+import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { message } from "@tauri-apps/plugin-dialog";
+import "allotment/dist/style.css";
+import "./styles.css";
+import { useApp } from "./store/app";
+import { useTree } from "./store/tree";
+import { monaco } from "./lib/monaco";
+import { applyCssTheme, getTheme } from "./lib/themes";
+import { isMac } from "./lib/paths";
+import * as docs from "./lib/docs";
+import type { FsChange } from "./lib/ipc";
+import { TitleBar } from "./components/TitleBar";
+import { Sidebar } from "./components/Sidebar";
+import { EditorArea, Welcome } from "./components/EditorArea";
+import { StatusBar } from "./components/StatusBar";
+import { ContextMenu } from "./components/ContextMenu";
+import { SettingsModal } from "./components/SettingsModal";
+import { Toasts } from "./components/Toasts";
+
+function useGlobalShortcuts() {
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const mod = isMac ? e.metaKey : e.ctrlKey;
+      const app = useApp.getState();
+      const key = e.key.toLowerCase();
+      let handled = true;
+
+      if (mod && !e.shiftKey && key === "s") app.saveActive();
+      else if (mod && !e.shiftKey && key === "o") app.openFolder();
+      else if (mod && !e.shiftKey && key === "w") {
+        if (app.activeTabId) app.closeTab(app.activeTabId);
+      } else if (mod && !e.shiftKey && key === "b") app.toggleSidebar();
+      else if ((mod && !e.shiftKey && key === "j") || (e.ctrlKey && e.key === "`")) app.togglePanel();
+      else if (mod && e.shiftKey && key === "e") app.setSidebar("files");
+      else if (mod && e.shiftKey && key === "g") app.setSidebar("git");
+      else if (mod && key === ",") app.setModal(app.modal === "settings" ? null : "settings");
+      else if (mod && !e.shiftKey && key === "p") app.setModal(app.modal === "quickOpen" ? null : "quickOpen");
+      else if ((mod && e.shiftKey && e.key === "]") || (e.ctrlKey && e.key === "Tab" && !e.shiftKey)) app.cycleTab(1);
+      else if ((mod && e.shiftKey && e.key === "[") || (e.ctrlKey && e.key === "Tab" && e.shiftKey)) app.cycleTab(-1);
+      else handled = false;
+
+      if (handled) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
+    // Capture phase: runs before Monaco and xterm handle the key.
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, []);
+}
+
+function useFsEvents() {
+  useEffect(() => {
+    const unlisten = listen<FsChange>("fs-change", ({ payload }) => {
+      const target = payload.overflow ? "all" : payload.paths;
+      if (payload.overflow || payload.paths.length) {
+        useTree.getState().refresh(target);
+        docs.reloadChanged(target);
+      }
+    });
+    return () => {
+      unlisten.then((fn) => fn());
+    };
+  }, []);
+}
+
+/** Asks before closing the window with unsaved changes. */
+function useCloseGuard() {
+  useEffect(() => {
+    const win = getCurrentWindow();
+    const unlisten = win.onCloseRequested(async (event) => {
+      const dirty = docs.openPaths().filter((p) => docs.isDirty(p));
+      if (dirty.length === 0) return;
+      event.preventDefault();
+      const answer = await message(`You have unsaved changes in ${dirty.length} file(s). Quit anyway?`, {
+        title: "Unsaved changes",
+        kind: "warning",
+        buttons: { ok: "Quit", cancel: "Cancel" },
+      });
+      if (answer === "Quit" || answer === "Ok") await win.destroy();
+    });
+    return () => {
+      unlisten.then((fn) => fn());
+    };
+  }, []);
+}
+
 export default function App() {
-  return <div>Repo Manager</div>;
+  const root = useApp((s) => s.root);
+  const themeId = useApp((s) => s.settings.theme);
+  const sidebarSide = useApp((s) => s.settings.sidebarSide);
+  const sidebarVisible = useApp((s) => s.sidebarVisible);
+  const modal = useApp((s) => s.modal);
+
+  useEffect(() => {
+    useApp.getState().init();
+  }, []);
+
+  useEffect(() => {
+    applyCssTheme(getTheme(themeId));
+    monaco.editor.setTheme(getTheme(themeId).id);
+  }, [themeId]);
+
+  useGlobalShortcuts();
+  useFsEvents();
+  useCloseGuard();
+
+  const sidebar = (
+    <Allotment.Pane key="sidebar" preferredSize={260} minSize={180} maxSize={640} visible={sidebarVisible && !!root}>
+      <Sidebar />
+    </Allotment.Pane>
+  );
+  const main = (
+    <Allotment.Pane key="main" minSize={320}>
+      {root ? <EditorArea /> : <Welcome />}
+    </Allotment.Pane>
+  );
+
+  return (
+    <div className="app">
+      <TitleBar />
+      <div className="workbench">
+        <Allotment key={sidebarSide} proportionalLayout={false} separator={false}>
+          {sidebarSide === "left" ? [sidebar, main] : [main, sidebar]}
+        </Allotment>
+      </div>
+      <StatusBar />
+      <ContextMenu />
+      {modal === "settings" && <SettingsModal />}
+      <Toasts />
+    </div>
+  );
 }

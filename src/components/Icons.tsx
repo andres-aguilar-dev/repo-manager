@@ -1,0 +1,242 @@
+import type { ReactNode, SVGProps } from "react";
+
+type IconProps = SVGProps<SVGSVGElement> & { size?: number };
+
+function make(children: ReactNode) {
+  return function Icon({ size = 16, ...props }: IconProps) {
+    return (
+      <svg
+        width={size}
+        height={size}
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={1.7}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden
+        {...props}
+      >
+        {children}
+      </svg>
+    );
+  };
+}
+
+export const FilesIcon = make(
+  <>
+    <path d="M20 7h-3a2 2 0 0 1-2-2V2" />
+    <path d="M9 18a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h7l4 4v10a2 2 0 0 1-2 2Z" />
+    <path d="M3 7.6v12.8A1.6 1.6 0 0 0 4.6 22h9.8" />
+  </>,
+);
+export const GitBranchIcon = make(
+  <>
+    <line x1="6" x2="6" y1="3" y2="15" />
+    <circle cx="18" cy="6" r="3" />
+    <circle cx="6" cy="18" r="3" />
+    <path d="M18 9a9 9 0 0 1-9 9" />
+  </>,
+);
+export const ChevronRightIcon = make(<path d="m9 18 6-6-6-6" />);
+export const ChevronDownIcon = make(<path d="m6 9 6 6 6-6" />);
+export const CloseIcon = make(
+  <>
+    <path d="M18 6 6 18" />
+    <path d="m6 6 12 12" />
+  </>,
+);
+export const PlusIcon = make(
+  <>
+    <path d="M5 12h14" />
+    <path d="M12 5v14" />
+  </>,
+);
+export const MinusIcon = make(<path d="M5 12h14" />);
+export const FilePlusIcon = make(
+  <>
+    <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />
+    <path d="M14 2v4a2 2 0 0 0 2 2h4" />
+    <path d="M9 15h6" />
+    <path d="M12 18v-6" />
+  </>,
+);
+export const FolderPlusIcon = make(
+  <>
+    <path d="M12 10v6" />
+    <path d="M9 13h6" />
+    <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />
+  </>,
+);
+export const RefreshIcon = make(
+  <>
+    <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
+    <path d="M21 3v5h-5" />
+  </>,
+);
+export const CollapseIcon = make(
+  <>
+    <path d="m7 20 5-5 5 5" />
+    <path d="m7 4 5 5 5-5" />
+  </>,
+);
+export const TerminalIcon = make(
+  <>
+    <polyline points="4 17 10 11 4 5" />
+    <line x1="12" x2="20" y1="19" y2="19" />
+  </>,
+);
+export const PanelLeftIcon = make(
+  <>
+    <rect width="18" height="18" x="3" y="3" rx="2" />
+    <path d="M9 3v18" />
+  </>,
+);
+export const PanelRightIcon = make(
+  <>
+    <rect width="18" height="18" x="3" y="3" rx="2" />
+    <path d="M15 3v18" />
+  </>,
+);
+export const PanelBottomIcon = make(
+  <>
+    <rect width="18" height="18" x="3" y="3" rx="2" />
+    <path d="M3 15h18" />
+  </>,
+);
+export const SettingsIcon = make(
+  <>
+    <path d="M20 7h-9" />
+    <path d="M14 17H5" />
+    <circle cx="17" cy="17" r="3" />
+    <circle cx="7" cy="7" r="3" />
+  </>,
+);
+export const CheckIcon = make(<path d="M20 6 9 17l-5-5" />);
+export const ArrowUpIcon = make(
+  <>
+    <path d="m5 12 7-7 7 7" />
+    <path d="M12 19V5" />
+  </>,
+);
+export const ArrowDownIcon = make(
+  <>
+    <path d="M12 5v14" />
+    <path d="m19 12-7 7-7-7" />
+  </>,
+);
+export const UndoIcon = make(
+  <>
+    <path d="M9 14 4 9l5-5" />
+    <path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5 5.5 5.5 0 0 1-5.5 5.5H11" />
+  </>,
+);
+export const SplitIcon = make(
+  <>
+    <rect width="18" height="18" x="3" y="3" rx="2" />
+    <path d="M12 3v18" />
+  </>,
+);
+export const RowsIcon = make(
+  <>
+    <rect width="18" height="18" x="3" y="3" rx="2" />
+    <path d="M3 12h18" />
+  </>,
+);
+export const TrashIcon = make(
+  <>
+    <path d="M3 6h18" />
+    <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
+    <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
+  </>,
+);
+export const FileIcon = make(
+  <>
+    <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />
+    <path d="M14 2v4a2 2 0 0 0 2 2h4" />
+  </>,
+);
+export const FolderIcon = make(
+  <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />,
+);
+export const FolderOpenIcon = make(
+  <path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2" />,
+);
+export const MoreIcon = make(
+  <>
+    <circle cx="12" cy="12" r="1" />
+    <circle cx="19" cy="12" r="1" />
+    <circle cx="5" cy="12" r="1" />
+  </>,
+);
+export const MaximizeIcon = make(
+  <>
+    <path d="m18 15-6-6-6 6" />
+  </>,
+);
+export const SearchIcon = make(
+  <>
+    <circle cx="11" cy="11" r="8" />
+    <path d="m21 21-4.3-4.3" />
+  </>,
+);
+
+const EXT_COLORS: Record<string, string> = {
+  ts: "#3178c6",
+  tsx: "#3178c6",
+  mts: "#3178c6",
+  cts: "#3178c6",
+  js: "#e8c547",
+  jsx: "#e8c547",
+  mjs: "#e8c547",
+  cjs: "#e8c547",
+  rs: "#dea584",
+  go: "#00add8",
+  py: "#4b8bbe",
+  rb: "#cc342d",
+  java: "#e76f00",
+  kt: "#a97bff",
+  swift: "#f05138",
+  c: "#5c8fbf",
+  h: "#5c8fbf",
+  cpp: "#f34b7d",
+  cs: "#68217a",
+  php: "#777bb3",
+  json: "#cbcb41",
+  jsonc: "#cbcb41",
+  md: "#519aba",
+  mdx: "#519aba",
+  css: "#a074c4",
+  scss: "#cd6799",
+  less: "#a074c4",
+  html: "#e34c26",
+  vue: "#41b883",
+  svelte: "#ff3e00",
+  yml: "#cb4b4b",
+  yaml: "#cb4b4b",
+  toml: "#9c6b4b",
+  sh: "#89e051",
+  zsh: "#89e051",
+  bash: "#89e051",
+  sql: "#e38c00",
+  svg: "#ffb13b",
+  png: "#a074c4",
+  jpg: "#a074c4",
+  jpeg: "#a074c4",
+  gif: "#a074c4",
+  lock: "#8a8a8a",
+  env: "#e5c07b",
+  dockerfile: "#2496ed",
+};
+
+export function fileColor(name: string): string | undefined {
+  const lower = name.toLowerCase();
+  if (lower === "dockerfile") return EXT_COLORS.dockerfile;
+  if (lower.startsWith(".env")) return EXT_COLORS.env;
+  const ext = lower.includes(".") ? lower.split(".").pop()! : "";
+  return EXT_COLORS[ext];
+}
+
+export function FileTypeIcon({ name, size = 15 }: { name: string; size?: number }) {
+  return <FileIcon size={size} style={{ color: fileColor(name) ?? "var(--fg-muted)", flexShrink: 0 }} />;
+}
