@@ -1,5 +1,6 @@
 mod env;
 mod fs;
+mod git;
 mod settings;
 mod watcher;
 
@@ -36,6 +37,19 @@ pub fn run() {
             settings::load_settings,
             settings::save_settings,
             settings::settings_file_path,
+            git::git_status,
+            git::git_init,
+            git::git_file_at,
+            git::git_stage,
+            git::git_unstage,
+            git::git_discard,
+            git::git_commit,
+            git::git_push,
+            git::git_pull,
+            git::git_fetch,
+            git::git_operation,
+            git::git_branches,
+            git::git_checkout,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Repo Manager");

@@ -17,7 +17,18 @@ export interface FileTab {
   error?: string;
 }
 
-export type Tab = FileTab;
+/** A git diff: working tree vs index (staged=false) or index vs HEAD (staged=true). */
+export interface DiffTab {
+  kind: "diff";
+  id: string;
+  path: string;
+  staged: boolean;
+  preview: boolean;
+  binary?: boolean;
+  error?: string;
+}
+
+export type Tab = FileTab | DiffTab;
 
 export interface Toast {
   id: number;
@@ -26,7 +37,7 @@ export interface Toast {
 }
 
 export type SidebarView = "files" | "git";
-export type Modal = null | "settings" | "quickOpen";
+export type Modal = null | "settings" | "quickOpen" | "branches";
 
 interface AppState {
   settings: Settings;
@@ -50,6 +61,7 @@ interface AppState {
   openFolder(path?: string): Promise<void>;
   closeFolder(): Promise<void>;
   openFile(path: string, opts?: { preview?: boolean }): Promise<void>;
+  openDiff(path: string, staged: boolean, opts?: { preview?: boolean }): void;
   pinTab(id: string): void;
   activateTab(id: string): void;
   cycleTab(delta: number): void;
@@ -147,6 +159,33 @@ export const useApp = create<AppState>((set, get) => {
     } catch (e) {
       set((s) => ({ tabs: s.tabs.map((t) => (t.id === tab.id ? { ...t, error: errorMessage(e) } : t)) }));
     }
+  };
+
+  /** Inserts a new tab, reusing the current preview tab slot when possible. */
+  const placeTab = (tab: Tab) => {
+    const { tabs, activeTabId } = get();
+    const next = [...tabs];
+    const previewIdx = tab.preview ? next.findIndex((t) => t.preview && !docs.isDirty(t.path)) : -1;
+    let replaced: Tab | undefined;
+    if (previewIdx >= 0) {
+      replaced = next[previewIdx];
+      next[previewIdx] = tab;
+    } else {
+      const activeIdx = next.findIndex((t) => t.id === activeTabId);
+      next.splice(activeIdx >= 0 ? activeIdx + 1 : next.length, 0, tab);
+    }
+    set({ tabs: next, activeTabId: tab.id });
+    if (replaced) releaseDoc(replaced.path);
+    persistSession();
+  };
+
+  /** Activates an existing tab, pinning it unless opened as preview. */
+  const focusTab = (existing: Tab, preview: boolean) => {
+    set((s) => ({
+      activeTabId: existing.id,
+      tabs: preview ? s.tabs : s.tabs.map((t) => (t.id === existing.id ? { ...t, preview: false } : t)),
+    }));
+    persistSession();
   };
 
   /** Disposes the model of `path` when no tab uses it anymore. */
@@ -266,32 +305,18 @@ export const useApp = create<AppState>((set, get) => {
 
     async openFile(path, opts = {}) {
       const preview = opts.preview ?? true;
-      const { tabs, activeTabId } = get();
-      const existing = tabs.find((t) => t.kind === "file" && t.path === path);
-      if (existing) {
-        set({
-          activeTabId: existing.id,
-          tabs: preview ? tabs : tabs.map((t) => (t.id === existing.id ? { ...t, preview: false } : t)),
-        });
-        persistSession();
-        return;
-      }
-
+      const existing = get().tabs.find((t) => t.kind === "file" && t.path === path);
+      if (existing) return focusTab(existing, preview);
       const tab: FileTab = { kind: "file", id: tabId(), path, preview };
-      let next = [...tabs];
-      const previewIdx = preview ? next.findIndex((t) => t.preview && !docs.isDirty(t.path)) : -1;
-      let replaced: Tab | undefined;
-      if (previewIdx >= 0) {
-        replaced = next[previewIdx];
-        next[previewIdx] = tab;
-      } else {
-        const activeIdx = next.findIndex((t) => t.id === activeTabId);
-        next.splice(activeIdx >= 0 ? activeIdx + 1 : next.length, 0, tab);
-      }
-      set({ tabs: next, activeTabId: tab.id });
-      if (replaced) releaseDoc(replaced.path);
-      persistSession();
+      placeTab(tab);
       await loadTab(tab);
+    },
+
+    openDiff(path, staged, opts = {}) {
+      const preview = opts.preview ?? true;
+      const existing = get().tabs.find((t) => t.kind === "diff" && t.path === path && t.staged === staged);
+      if (existing) return focusTab(existing, preview);
+      placeTab({ kind: "diff", id: tabId(), path, staged, preview });
     },
 
     pinTab(id) {
@@ -349,9 +374,9 @@ export const useApp = create<AppState>((set, get) => {
     async saveActive() {
       const { tabs, activeTabId, settingsPath } = get();
       const tab = tabs.find((t) => t.id === activeTabId);
-      if (!tab || tab.binary) return;
+      if (!tab || tab.binary || (tab.kind === "diff" && tab.staged)) return;
       try {
-        await docs.saveDoc(tab.path);
+        if (!(await docs.saveDoc(tab.path))) return;
         if (tab.preview) get().pinTab(tab.id);
         if (tab.path === settingsPath) await get().reloadSettings();
       } catch (e) {

@@ -8,10 +8,12 @@
 
 use std::io::Read;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 struct ShellPath {
+    started: AtomicBool,
     value: Mutex<Option<Option<String>>>,
     ready: Condvar,
 }
@@ -19,6 +21,7 @@ struct ShellPath {
 fn shell_path_state() -> &'static ShellPath {
     static STATE: OnceLock<ShellPath> = OnceLock::new();
     STATE.get_or_init(|| ShellPath {
+        started: AtomicBool::new(false),
         value: Mutex::new(None),
         ready: Condvar::new(),
     })
@@ -26,6 +29,7 @@ fn shell_path_state() -> &'static ShellPath {
 
 /// Starts resolving the login shell `PATH` in a background thread.
 pub fn init() {
+    shell_path_state().started.store(true, Ordering::SeqCst);
     std::thread::spawn(|| {
         let path = read_login_shell_path();
         let state = shell_path_state();
@@ -37,6 +41,9 @@ pub fn init() {
 /// The user's login shell `PATH`, waiting up to 3 s for it the first time.
 pub fn shell_path() -> Option<String> {
     let state = shell_path_state();
+    if !state.started.load(Ordering::SeqCst) {
+        return None;
+    }
     let guard = state.value.lock().unwrap();
     let (guard, _) = state
         .ready

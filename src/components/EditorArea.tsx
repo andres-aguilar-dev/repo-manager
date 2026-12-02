@@ -2,6 +2,7 @@ import { useApp, useActiveTab } from "../store/app";
 import { isMac } from "../lib/paths";
 import { TabBar } from "./TabBar";
 import { CodeEditor } from "./CodeEditor";
+import { DiffView } from "./DiffView";
 
 const mod = isMac ? "⌘" : "Ctrl+";
 
@@ -14,7 +15,8 @@ export function EditorArea() {
         {!tab && <EmptyEditor />}
         {tab?.error && <div className="editor-message">{tab.error}</div>}
         {tab && !tab.error && tab.binary && <div className="editor-message">This file is binary and cannot be shown.</div>}
-        {tab && !tab.error && !tab.binary && <CodeEditor path={tab.path} />}
+        {tab?.kind === "file" && !tab.error && !tab.binary && <CodeEditor path={tab.path} />}
+        {tab?.kind === "diff" && <DiffView key={tab.id} tab={tab} />}
       </div>
     </div>
   );

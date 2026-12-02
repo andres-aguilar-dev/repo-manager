@@ -5,13 +5,14 @@ import { useContextMenu, type MenuItem } from "./ContextMenu";
 import { CloseIcon, FileTypeIcon } from "./Icons";
 
 function tabTitle(tab: Tab): string {
-  return basename(tab.path);
+  const name = basename(tab.path);
+  return tab.kind === "diff" ? `${name} (${tab.staged ? "Index" : "Working Tree"})` : name;
 }
 
 /** Parent folder shown next to tabs that share the same file name. */
 function disambiguation(tab: Tab, tabs: Tab[]): string | null {
   const name = basename(tab.path);
-  const clash = tabs.some((t) => t.id !== tab.id && basename(t.path) === name && t.path !== tab.path);
+  const clash = tabs.some((t) => basename(t.path) === name && t.path !== tab.path);
   return clash ? basename(dirname(tab.path)) : null;
 }
 
@@ -76,7 +77,7 @@ export function TabBar() {
             <span className="tab-title">{tabTitle(tab)}</span>
             {extra && <span className="tab-extra">{extra}</span>}
             <button
-              className={"tab-close" + (isDirty ? " dirty" : "")}
+              className={"tab-close" + (isDirty && !(tab.kind === "diff" && tab.staged) ? " dirty" : "")}
               onMouseDown={(e) => e.stopPropagation()}
               onClick={() => useApp.getState().closeTab(tab.id)}
               title="Close"

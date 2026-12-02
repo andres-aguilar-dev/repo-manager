@@ -721,3 +721,304 @@ button.status-item:hover {
   flex: 1;
   padding-top: 3px;
 }
+
+/* ---- Git panel ---------------------------------------------------------------- */
+
+.git-panel {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.git-empty {
+  padding: 16px;
+  color: var(--fg-muted);
+}
+.git-empty p {
+  margin: 0 0 12px;
+}
+.git-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 6px 2px 10px;
+  flex-shrink: 0;
+}
+.git-branch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 24px;
+  padding: 0 6px;
+  margin-left: -6px;
+  border-radius: 5px;
+  font-weight: 500;
+}
+.git-branch span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.git-branch:hover {
+  background: var(--bg-hover);
+}
+.git-header-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 1px;
+}
+.git-busy {
+  color: var(--fg-muted);
+  font-size: 11.5px;
+  margin-right: 6px;
+  white-space: nowrap;
+}
+.icon-btn.sync {
+  width: auto;
+  min-width: 24px;
+  padding: 0 4px;
+  gap: 2px;
+  font-size: 11px;
+}
+
+.git-operation {
+  margin: 6px 10px 2px;
+  padding: 10px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.git-operation.has-conflicts {
+  background: color-mix(in srgb, var(--git-conflict) 10%, transparent);
+  border-color: color-mix(in srgb, var(--git-conflict) 40%, transparent);
+}
+.git-operation-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.git-operation-text span {
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+.git-operation-actions {
+  display: flex;
+  gap: 6px;
+}
+.git-operation-actions .btn {
+  height: 24px;
+  padding: 0 10px;
+}
+
+.commit-box {
+  padding: 6px 10px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.commit-box textarea {
+  width: 100%;
+  resize: none;
+  padding: 6px 8px;
+  line-height: 1.4;
+  background: var(--bg);
+}
+.commit-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.commit-btn {
+  flex: 1;
+  height: 26px;
+}
+.amend {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+.amend input {
+  accent-color: var(--accent);
+}
+
+.git-groups {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding-bottom: 12px;
+}
+.git-clean {
+  padding: 4px 16px;
+  color: var(--fg-muted);
+}
+.git-group-header {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px 0 6px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--fg-muted);
+}
+.git-group-header:hover {
+  background: var(--bg-hover);
+}
+.git-group-title {
+  flex: 1;
+}
+.git-group-actions {
+  display: none;
+}
+.git-group-header:hover .git-group-actions {
+  display: flex;
+}
+.git-count {
+  min-width: 18px;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: 8px;
+  background: var(--bg-active);
+  color: var(--fg);
+  font-size: 10.5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  letter-spacing: 0;
+}
+.git-file {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--row-h);
+  padding: 0 10px 0 26px;
+  white-space: nowrap;
+}
+.git-file:hover {
+  background: var(--bg-hover);
+}
+.git-file.active {
+  background: var(--bg-active);
+}
+.git-file-name {
+  flex-shrink: 0;
+}
+.git-file-name.deleted {
+  text-decoration: line-through;
+  opacity: 0.8;
+}
+.git-file-dir {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--fg-dim);
+  font-size: 11.5px;
+}
+.git-file-actions {
+  display: none;
+  gap: 0;
+}
+.git-file:hover .git-file-actions {
+  display: flex;
+}
+.git-file-actions .icon-btn {
+  width: 22px;
+  height: 22px;
+}
+.git-letter {
+  width: 12px;
+  text-align: center;
+  font-size: 11.5px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+.status-op {
+  color: var(--git-conflict);
+}
+
+/* ---- Diff view ---------------------------------------------------------------- */
+
+.diff-view {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+}
+.diff-toolbar {
+  height: 30px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  padding: 0 8px 0 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+}
+.diff-label {
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+.diff-actions {
+  margin-left: auto;
+  display: flex;
+  gap: 1px;
+}
+.diff-host {
+  flex: 1;
+  min-height: 0;
+}
+
+/* ---- Quick pick ---------------------------------------------------------------- */
+
+.modal.quick-pick {
+  width: min(620px, 92%);
+  padding: 6px;
+  max-height: min(480px, calc(100% - 120px));
+}
+.pick-input {
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  font-size: 13.5px;
+  background: var(--bg);
+}
+.pick-list {
+  margin-top: 6px;
+  overflow: auto;
+  min-height: 0;
+}
+.pick-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 5px;
+  white-space: nowrap;
+}
+.pick-item.selected {
+  background: var(--bg-active);
+}
+.pick-label {
+  flex-shrink: 0;
+}
+.pick-detail {
+  color: var(--fg-dim);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pick-empty {
+  padding: 8px;
+  color: var(--fg-muted);
+}

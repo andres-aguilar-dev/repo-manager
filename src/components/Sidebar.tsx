@@ -3,17 +3,21 @@ import { useTree } from "../store/tree";
 import { basename } from "../lib/paths";
 import { FileTree, startCreate } from "./FileTree";
 import { useContextMenu } from "./ContextMenu";
-import { CollapseIcon, FilePlusIcon, FilesIcon, FolderPlusIcon, RefreshIcon } from "./Icons";
+import { CollapseIcon, FilePlusIcon, FilesIcon, FolderPlusIcon, GitBranchIcon, RefreshIcon } from "./Icons";
+import { GitPanel } from "./GitPanel";
+import { useGit } from "../store/git";
 import type { ReactNode } from "react";
 
 export function Sidebar() {
   const view = useApp((s) => s.sidebarView);
+  const changes = useGit((s) => s.status?.files.length ?? 0);
   return (
     <div className="sidebar">
       <div className="sidebar-tabs">
         <SidebarTab view="files" label="Files" icon={<FilesIcon size={15} />} />
+        <SidebarTab view="git" label="Git" icon={<GitBranchIcon size={15} />} badge={changes} />
       </div>
-      <div className="sidebar-body">{view === "files" && <FilesView />}</div>
+      <div className="sidebar-body">{view === "files" ? <FilesView /> : <GitPanel />}</div>
     </div>
   );
 }
@@ -36,6 +40,7 @@ function SidebarTab(props: { view: SidebarView; label: string; icon: ReactNode; 
 function FilesView() {
   const root = useTree((s) => s.root);
   const showMenu = useContextMenu((s) => s.show);
+  const decorations = useGit((s) => s.decorations);
   if (!root) return null;
 
   const onEmptyContextMenu = (e: React.MouseEvent) => {
@@ -69,7 +74,7 @@ function FilesView() {
         </div>
       </div>
       <div className="files-scroll" onContextMenu={onEmptyContextMenu}>
-        <FileTree />
+        <FileTree decorate={(path) => decorations.get(path)} />
       </div>
     </div>
   );

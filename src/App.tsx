@@ -7,6 +7,7 @@ import "allotment/dist/style.css";
 import "./styles.css";
 import { useApp } from "./store/app";
 import { useTree } from "./store/tree";
+import { useGit } from "./store/git";
 import { monaco } from "./lib/monaco";
 import { applyCssTheme, getTheme } from "./lib/themes";
 import { isMac } from "./lib/paths";
@@ -19,6 +20,7 @@ import { StatusBar } from "./components/StatusBar";
 import { ContextMenu } from "./components/ContextMenu";
 import { SettingsModal } from "./components/SettingsModal";
 import { Toasts } from "./components/Toasts";
+import { BranchPicker } from "./components/BranchPicker";
 
 function useGlobalShortcuts() {
   useEffect(() => {
@@ -61,8 +63,12 @@ function useFsEvents() {
         useTree.getState().refresh(target);
         docs.reloadChanged(target);
       }
+      useGit.getState().scheduleRefresh();
     });
+    const onFocus = () => useGit.getState().scheduleRefresh();
+    window.addEventListener("focus", onFocus);
     return () => {
+      window.removeEventListener("focus", onFocus);
       unlisten.then((fn) => fn());
     };
   }, []);
@@ -105,6 +111,10 @@ export default function App() {
     monaco.editor.setTheme(getTheme(themeId).id);
   }, [themeId]);
 
+  useEffect(() => {
+    if (root) useGit.getState().reset();
+  }, [root]);
+
   useGlobalShortcuts();
   useFsEvents();
   useCloseGuard();
@@ -131,6 +141,7 @@ export default function App() {
       <StatusBar />
       <ContextMenu />
       {modal === "settings" && <SettingsModal />}
+      {modal === "branches" && <BranchPicker />}
       <Toasts />
     </div>
   );
