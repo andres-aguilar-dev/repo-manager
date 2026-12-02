@@ -1,5 +1,6 @@
 import { useApp } from "../store/app";
 import { basename, isMac, tildify } from "../lib/paths";
+import { zoomFactor } from "../lib/settings";
 import { useContextMenu, type MenuItem } from "./ContextMenu";
 import { PanelBottomIcon, PanelLeftIcon, PanelRightIcon, SettingsIcon } from "./Icons";
 
@@ -15,6 +16,7 @@ export function TitleBar() {
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
     const items: MenuItem[] = [
       { label: "Open Folder…", onClick: () => useApp.getState().openFolder() },
+      { label: "Open File…", onClick: () => useApp.getState().pickFile() },
       ...(root ? [{ label: "Close Folder", onClick: () => useApp.getState().closeFolder() }] : []),
     ];
     const others = recent.filter((r) => r !== root).slice(0, 8);
@@ -29,7 +31,9 @@ export function TitleBar() {
   const PanelIcon = settings.terminalPosition === "bottom" ? PanelBottomIcon : PanelRightIcon;
 
   return (
-    <div className={"titlebar" + (isMac ? " mac" : "")} data-tauri-drag-region>
+    // Counter-zoomed so it keeps its size (and stays aligned with the native
+    // traffic lights) whatever the window zoom is.
+    <div className={"titlebar" + (isMac ? " mac" : "")} data-tauri-drag-region style={{ zoom: 1 / zoomFactor(settings.zoomLevel) }}>
       <div className="titlebar-side" data-tauri-drag-region />
       <button className="titlebar-folder" onClick={folderMenu} title={root ?? undefined}>
         {root ? basename(root) : "Repo Manager"}

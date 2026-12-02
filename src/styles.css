@@ -54,7 +54,27 @@ button {
   background: none;
   border: 0;
   padding: 0;
+  cursor: pointer;
+}
+button:disabled {
   cursor: default;
+}
+
+/* Everything clickable shows the hand cursor. */
+select,
+input[type="checkbox"],
+label:has(input[type="checkbox"]),
+.tree-row,
+.tab,
+.git-file,
+.git-group-header,
+.commit-row,
+.commit-file,
+.history-item,
+.pick-item,
+.recent-item,
+.context-menu-item {
+  cursor: pointer;
 }
 
 input,
@@ -202,7 +222,7 @@ kbd {
   gap: 2px;
 }
 .titlebar.mac .titlebar-side:first-child {
-  padding-left: 72px; /* traffic lights */
+  padding-left: 80px; /* traffic lights (trafficLightPosition in tauri.conf.json) */
 }
 .titlebar-side.right {
   justify-content: flex-end;

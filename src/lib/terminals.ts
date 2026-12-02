@@ -19,6 +19,7 @@ export interface TermInstance {
   fit: FitAddon;
   el: HTMLDivElement;
   opened: boolean;
+  webgl?: WebglAddon;
   title: string;
   cwd: string;
   shell: string;
@@ -26,6 +27,12 @@ export interface TermInstance {
 
 const instances = new Map<string, TermInstance>();
 let counter = 0;
+/**
+ * The WebGL renderer draws to a canvas at the screen's pixel density, so the
+ * webview zoom stretches it and text looks blurry. Zoomed in or out, the DOM
+ * renderer is used instead (sharp at any zoom).
+ */
+let gpu = true;
 let onExit: (id: string) => void = () => {};
 
 export function setExitHandler(fn: (id: string) => void) {
@@ -101,13 +108,7 @@ export function attachTerminal(id: string, host: HTMLElement) {
   if (!inst.opened) {
     inst.opened = true;
     inst.term.open(inst.el);
-    try {
-      const webgl = new WebglAddon();
-      webgl.onContextLoss(() => webgl.dispose());
-      inst.term.loadAddon(webgl);
-    } catch {
-      // WebGL unavailable: the default DOM renderer is used.
-    }
+    if (gpu) enableWebgl(inst);
     fitTerminal(id);
     const { cwd, shell } = inst;
     ptyApi
@@ -119,6 +120,35 @@ export function attachTerminal(id: string, host: HTMLElement) {
       .catch((e) => inst.term.write(`\x1b[31m${errorMessage(e)}\x1b[0m\r\n`));
   } else {
     fitTerminal(id);
+  }
+}
+
+function enableWebgl(inst: TermInstance) {
+  if (inst.webgl) return;
+  try {
+    const webgl = new WebglAddon();
+    webgl.onContextLoss(() => disableWebgl(inst));
+    inst.term.loadAddon(webgl);
+    inst.webgl = webgl;
+  } catch {
+    // WebGL unavailable: the default DOM renderer is used.
+  }
+}
+
+function disableWebgl(inst: TermInstance) {
+  inst.webgl?.dispose();
+  inst.webgl = undefined;
+}
+
+/** Uses the WebGL renderer (true) or the DOM renderer (false) in all terminals. */
+export function setTerminalGpu(enabled: boolean) {
+  if (gpu === enabled) return;
+  gpu = enabled;
+  for (const inst of instances.values()) {
+    if (!inst.opened) continue;
+    if (enabled) enableWebgl(inst);
+    else disableWebgl(inst);
+    fitTerminal(inst.id);
   }
 }
 

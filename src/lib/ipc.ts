@@ -151,6 +151,7 @@ export const ptyApi = {
 
 export const appApi = {
   initialFolder: () => invoke<string | null>("initial_folder"),
+  setRecentMenu: (recent: string[]) => invoke<void>("set_recent_menu", { recent }),
 };
 
 export const settingsApi = {

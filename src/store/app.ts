@@ -3,7 +3,7 @@ import { message, open as openDialog } from "@tauri-apps/plugin-dialog";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import * as docs from "../lib/docs";
 import { appApi, errorMessage, fsApi, settingsApi } from "../lib/ipc";
-import { basename, isInside } from "../lib/paths";
+import { basename, dirname, isInside } from "../lib/paths";
 import { DEFAULT_SETTINGS, MAX_ZOOM_LEVEL, MIN_ZOOM_LEVEL, normalizeSettings, type Settings } from "../lib/settings";
 import { useTree } from "./tree";
 
@@ -78,6 +78,9 @@ interface AppState {
   openFolder(path?: string): Promise<void>;
   closeFolder(): Promise<void>;
   openFile(path: string, opts?: { preview?: boolean }): Promise<void>;
+  /** File > Open File…: picks a file; with no folder open, opens its folder too. */
+  pickFile(): Promise<void>;
+  clearRecent(): void;
   openDiff(path: string, staged: boolean, opts?: { preview?: boolean }): void;
   openCommit(hash: string, title: string, opts?: { preview?: boolean }): void;
   pinTab(id: string): void;
@@ -340,6 +343,20 @@ export const useApp = create<AppState>((set, get) => {
       const tab: FileTab = { kind: "file", id: tabId(), path, preview };
       placeTab(tab);
       await loadTab(tab);
+    },
+
+    async pickFile() {
+      const picked = await openDialog({ directory: false, multiple: false, title: "Open File" });
+      if (typeof picked !== "string") return;
+      if (!get().root) await get().openFolder(dirname(picked));
+      await get().openFile(picked, { preview: false });
+    },
+
+    clearRecent() {
+      const root = get().root;
+      const recent = root ? [root] : [];
+      writeLS(LS.recent, recent);
+      set({ recent });
     },
 
     openDiff(path, staged, opts = {}) {

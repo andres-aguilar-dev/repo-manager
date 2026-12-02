@@ -28,7 +28,8 @@ import { QuickOpen } from "./components/QuickOpen";
 import { HistoryModal } from "./components/History";
 import { TerminalPanel } from "./components/TerminalPanel";
 import { useTerminals } from "./store/terminal";
-import { applyTerminalSettings, handlePtyExit, setExitHandler } from "./lib/terminals";
+import { applyTerminalSettings, handlePtyExit, setExitHandler, setTerminalGpu } from "./lib/terminals";
+import { appApi } from "./lib/ipc";
 
 function useGlobalShortcuts() {
   useEffect(() => {
@@ -38,9 +39,10 @@ function useGlobalShortcuts() {
       const key = e.key.toLowerCase();
       let handled = true;
 
-      if (mod && !e.shiftKey && key === "s") app.saveActive();
-      else if (mod && !e.shiftKey && key === "o") app.openFolder();
-      else if (mod && !e.shiftKey && key === "w") {
+      // On macOS the menu bar owns ⌘S, ⌘O, ⌘W and ⌘, (see useMenu).
+      if (!isMac && mod && !e.shiftKey && key === "s") app.saveActive();
+      else if (!isMac && mod && !e.shiftKey && key === "o") app.openFolder();
+      else if (!isMac && mod && !e.shiftKey && key === "w") {
         if (app.activeTabId) app.closeTab(app.activeTabId);
       } else if (mod && !e.shiftKey && key === "b") app.toggleSidebar();
       else if ((mod && !e.shiftKey && key === "j") || (e.ctrlKey && !e.shiftKey && e.key === "`")) app.togglePanel();
@@ -52,7 +54,7 @@ function useGlobalShortcuts() {
       }
       else if (mod && e.shiftKey && key === "e") app.setSidebar("files");
       else if (mod && e.shiftKey && key === "g") app.setSidebar("git");
-      else if (mod && key === ",") app.setModal(app.modal === "settings" ? null : "settings");
+      else if (!isMac && mod && key === ",") app.setModal(app.modal === "settings" ? null : "settings");
       else if (mod && !e.shiftKey && key === "p") app.setModal(app.modal === "quickOpen" ? null : "quickOpen");
       // "+" and "=" share a key on US layouts; "+" has its own key on Spanish ones.
       else if (mod && !e.altKey && (e.key === "=" || e.key === "+")) app.zoom(1);
@@ -73,22 +75,94 @@ function useGlobalShortcuts() {
   }, []);
 }
 
-/** Applies the zoom level and handles View > Zoom In/Out/Actual Size from the menu. */
+/** Applies the zoom level to the webview. */
 function useZoom(level: number) {
   useEffect(() => {
     getCurrentWebview()
       .setZoom(zoomFactor(level))
       .catch(() => {});
+    setTerminalGpu(level === 0);
   }, [level]);
+}
+
+/** Folders listed in File > Open Recent, in menu order (ids are "recent-<index>"). */
+let menuRecent: string[] = [];
+
+/** Handles the macOS menu bar and keeps File > Open Recent up to date. */
+function useMenu() {
+  const recent = useApp((s) => s.recent);
+  const root = useApp((s) => s.root);
 
   useEffect(() => {
-    const unlisten = listen<"in" | "out" | "reset">("zoom", ({ payload }) =>
-      useApp.getState().zoom(payload === "in" ? 1 : payload === "out" ? -1 : 0),
-    );
+    menuRecent = recent.filter((r) => r !== root).slice(0, 10);
+    appApi.setRecentMenu(menuRecent).catch(() => {});
+  }, [recent, root]);
+
+  useEffect(() => {
+    const unlisten = listen<string>("menu", ({ payload: id }) => {
+      const app = useApp.getState();
+      if (id.startsWith("recent-")) {
+        const path = menuRecent[Number(id.slice(7))];
+        if (path) app.openFolder(path);
+        return;
+      }
+      switch (id) {
+        case "quit":
+          quit();
+          break;
+        case "settings":
+          app.setModal(app.modal === "settings" ? null : "settings");
+          break;
+        case "open-folder":
+          app.openFolder();
+          break;
+        case "open-file":
+          app.pickFile();
+          break;
+        case "clear-recent":
+          app.clearRecent();
+          break;
+        case "save":
+          app.saveActive();
+          break;
+        case "close-tab":
+          if (app.activeTabId) app.closeTab(app.activeTabId);
+          break;
+        case "close-folder":
+          app.closeFolder();
+          break;
+        case "zoom-in":
+          app.zoom(1);
+          break;
+        case "zoom-out":
+          app.zoom(-1);
+          break;
+        case "zoom-reset":
+          app.zoom(0);
+          break;
+      }
+    });
     return () => {
       unlisten.then((fn) => fn());
     };
   }, []);
+}
+
+/** True when there is nothing unsaved, or the user chose to quit anyway. */
+async function confirmQuit(): Promise<boolean> {
+  const dirty = docs.openPaths().filter((p) => docs.isDirty(p));
+  if (dirty.length === 0) return true;
+  const answer = await message(`You have unsaved changes in ${dirty.length} file(s). Quit anyway?`, {
+    title: "Unsaved changes",
+    kind: "warning",
+    buttons: { ok: "Quit", cancel: "Cancel" },
+  });
+  return answer === "Quit" || answer === "Ok";
+}
+
+/** Cmd+Q: closing the only window ends the app. */
+async function quit() {
+  if (await confirmQuit()) await getCurrentWindow().destroy();
 }
 
 function useTerminalEvents() {
@@ -139,22 +213,13 @@ function useFsEvents() {
 function useCloseGuard() {
   useEffect(() => {
     const win = getCurrentWindow();
-    // Cmd+Q from the app menu goes through the same unsaved-changes check.
-    const unlistenQuit = listen("quit-requested", () => win.close());
     const unlisten = win.onCloseRequested(async (event) => {
-      const dirty = docs.openPaths().filter((p) => docs.isDirty(p));
-      if (dirty.length === 0) return;
+      if (!docs.openPaths().some((p) => docs.isDirty(p))) return;
       event.preventDefault();
-      const answer = await message(`You have unsaved changes in ${dirty.length} file(s). Quit anyway?`, {
-        title: "Unsaved changes",
-        kind: "warning",
-        buttons: { ok: "Quit", cancel: "Cancel" },
-      });
-      if (answer === "Quit" || answer === "Ok") await win.destroy();
+      if (await confirmQuit()) await win.destroy();
     });
     return () => {
       unlisten.then((fn) => fn());
-      unlistenQuit.then((fn) => fn());
     };
   }, []);
 }
@@ -190,6 +255,7 @@ export default function App() {
 
   useGlobalShortcuts();
   useZoom(settings.zoomLevel);
+  useMenu();
   useFsEvents();
   useAutoResolve();
   useTerminalEvents();

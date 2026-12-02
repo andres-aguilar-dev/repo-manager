@@ -16,14 +16,15 @@ fn initial_folder() -> Option<String> {
         .map(|p| p.to_string_lossy().into_owned())
 }
 
-/// macOS menu bar. Kept minimal on purpose: no "Close Window" (Cmd+W closes
-/// editor tabs) and no Undo/Redo/Select All (Monaco and xterm handle those).
-/// Cut/Copy/Paste must exist for clipboard shortcuts to work in the webview.
+/// macOS menu bar. Kept minimal on purpose: no Undo/Redo/Select All (Monaco
+/// and xterm handle those). Cut/Copy/Paste must exist for clipboard shortcuts
+/// to work in the webview. Items send a "menu" event with their id to the UI,
+/// which owns the shortcuts shown here (Cmd+O, Cmd+S, Cmd+W...).
 #[cfg(target_os = "macos")]
-fn build_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+fn build_menu(app: &tauri::AppHandle, recent: &[String]) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
     use tauri::menu::{AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu};
 
-    let quit = MenuItem::with_id(app, "quit", "Quit Repo Manager", true, Some("CmdOrCtrl+Q"))?;
+    let item = |id: &str, label: &str, accel: Option<&str>| MenuItem::with_id(app, id, label, true, accel);
     let app_menu = Submenu::with_items(
         app,
         "Repo Manager",
@@ -31,11 +32,39 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::
         &[
             &PredefinedMenuItem::about(app, None, Some(AboutMetadata::default()))?,
             &PredefinedMenuItem::separator(app)?,
+            &item("settings", "Settings…", Some("CmdOrCtrl+,"))?,
+            &PredefinedMenuItem::separator(app)?,
             &PredefinedMenuItem::hide(app, None)?,
             &PredefinedMenuItem::hide_others(app, None)?,
             &PredefinedMenuItem::show_all(app, None)?,
             &PredefinedMenuItem::separator(app)?,
-            &quit,
+            &item("quit", "Quit Repo Manager", Some("CmdOrCtrl+Q"))?,
+        ],
+    )?;
+
+    let open_recent = Submenu::with_id(app, "open-recent", "Open Recent", true)?;
+    if recent.is_empty() {
+        open_recent.append(&MenuItem::with_id(app, "recent-none", "No Recent Folders", false, None::<&str>)?)?;
+    } else {
+        for (i, path) in recent.iter().enumerate() {
+            open_recent.append(&item(&format!("recent-{i}"), &tildify(path), None)?)?;
+        }
+        open_recent.append(&PredefinedMenuItem::separator(app)?)?;
+        open_recent.append(&item("clear-recent", "Clear Recent", None)?)?;
+    }
+    let file = Submenu::with_items(
+        app,
+        "File",
+        true,
+        &[
+            &item("open-folder", "Open Folder…", Some("CmdOrCtrl+O"))?,
+            &item("open-file", "Open File…", None)?,
+            &open_recent,
+            &PredefinedMenuItem::separator(app)?,
+            &item("save", "Save", Some("CmdOrCtrl+S"))?,
+            &PredefinedMenuItem::separator(app)?,
+            &item("close-tab", "Close Tab", Some("CmdOrCtrl+W"))?,
+            &item("close-folder", "Close Folder", None)?,
         ],
     )?;
     let edit = Submenu::with_items(
@@ -53,9 +82,9 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::
         "View",
         true,
         &[
-            &MenuItem::with_id(app, "zoom-in", "Zoom In", true, Some("CmdOrCtrl+="))?,
-            &MenuItem::with_id(app, "zoom-out", "Zoom Out", true, Some("CmdOrCtrl+-"))?,
-            &MenuItem::with_id(app, "zoom-reset", "Actual Size", true, Some("CmdOrCtrl+0"))?,
+            &item("zoom-in", "Zoom In", Some("CmdOrCtrl+="))?,
+            &item("zoom-out", "Zoom Out", Some("CmdOrCtrl+-"))?,
+            &item("zoom-reset", "Actual Size", Some("CmdOrCtrl+0"))?,
         ],
     )?;
     let window = Submenu::with_items(
@@ -69,7 +98,28 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::
             &PredefinedMenuItem::fullscreen(app, None)?,
         ],
     )?;
-    Menu::with_items(app, &[&app_menu, &edit, &view, &window])
+    Menu::with_items(app, &[&app_menu, &file, &edit, &view, &window])
+}
+
+#[cfg(target_os = "macos")]
+fn tildify(path: &str) -> String {
+    match std::env::var("HOME") {
+        Ok(home) if !home.is_empty() && path.starts_with(&home) => format!("~{}", &path[home.len()..]),
+        _ => path.to_string(),
+    }
+}
+
+/// Rebuilds the menu bar with the given recent folders (File > Open Recent).
+#[tauri::command]
+fn set_recent_menu(app: tauri::AppHandle, recent: Vec<String>) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        let menu = build_menu(&app, &recent).map_err(|e| e.to_string())?;
+        app.set_menu(menu).map_err(|e| e.to_string())?;
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (app, recent);
+    Ok(())
 }
 
 pub fn run() {
@@ -83,23 +133,18 @@ pub fn run() {
         .setup(|_app| {
             #[cfg(target_os = "macos")]
             {
-                let menu = build_menu(_app.handle())?;
+                let menu = build_menu(_app.handle(), &[])?;
                 _app.set_menu(menu)?;
                 _app.on_menu_event(|app, event| {
                     use tauri::Emitter;
-                    let _ = match event.id().as_ref() {
-                        "quit" => app.emit("quit-requested", ()),
-                        "zoom-in" => app.emit("zoom", "in"),
-                        "zoom-out" => app.emit("zoom", "out"),
-                        "zoom-reset" => app.emit("zoom", "reset"),
-                        _ => Ok(()),
-                    };
+                    let _ = app.emit("menu", event.id().as_ref());
                 });
             }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             initial_folder,
+            set_recent_menu,
             fs::list_dir,
             fs::list_files,
             fs::read_file,
