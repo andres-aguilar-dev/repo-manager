@@ -195,6 +195,13 @@ export const RepoIcon = make(
     <path d="M9 10h6" />
   </>,
 );
+export const DiffIcon = make(
+  <>
+    <path d="M12 3v14" />
+    <path d="M5 10h14" />
+    <path d="M5 21h14" />
+  </>,
+);
 export const CopyIcon = make(
   <>
     <rect width="14" height="14" x="8" y="8" rx="2" />

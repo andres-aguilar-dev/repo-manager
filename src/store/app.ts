@@ -43,7 +43,20 @@ export interface CommitTab {
   error?: string;
 }
 
-export type Tab = FileTab | DiffTab | CommitTab;
+/** Every staged (or every unstaged) change of a repository, in one view. */
+export interface ChangesTab {
+  kind: "changes";
+  id: string;
+  /** Synthetic, never a real file: "changes:<repo>:<staged|wt>". */
+  path: string;
+  repo: string;
+  staged: boolean;
+  preview: boolean;
+  binary?: boolean;
+  error?: string;
+}
+
+export type Tab = FileTab | DiffTab | CommitTab | ChangesTab;
 
 export const commitTabPath = (repo: string, hash: string) => `commit:${repo}:${hash}`;
 
@@ -85,6 +98,7 @@ interface AppState {
   clearRecent(): void;
   openDiff(path: string, staged: boolean, opts?: { preview?: boolean }): void;
   openCommit(repo: string, hash: string, title: string, opts?: { preview?: boolean }): void;
+  openChanges(repo: string, staged: boolean): void;
   pinTab(id: string): void;
   activateTab(id: string): void;
   cycleTab(delta: number): void;
@@ -375,6 +389,12 @@ export const useApp = create<AppState>((set, get) => {
       placeTab({ kind: "commit", id: tabId(), path: commitTabPath(repo, hash), hash, repo, title, preview });
     },
 
+    openChanges(repo, staged) {
+      const existing = get().tabs.find((t) => t.kind === "changes" && t.repo === repo && t.staged === staged);
+      if (existing) return focusTab(existing, false);
+      placeTab({ kind: "changes", id: tabId(), path: `changes:${repo}:${staged ? "staged" : "wt"}`, repo, staged, preview: false });
+    },
+
     pinTab(id) {
       set((s) => ({ tabs: s.tabs.map((t) => (t.id === id ? { ...t, preview: false } : t)) }));
       persistSession();
@@ -430,7 +450,7 @@ export const useApp = create<AppState>((set, get) => {
     async saveActive() {
       const { tabs, activeTabId, settingsPath } = get();
       const tab = tabs.find((t) => t.id === activeTabId);
-      if (!tab || tab.kind === "commit" || tab.binary || (tab.kind === "diff" && tab.staged)) return;
+      if (!tab || tab.kind === "commit" || tab.kind === "changes" || tab.binary || (tab.kind === "diff" && tab.staged)) return;
       try {
         if (!(await docs.saveDoc(tab.path))) return;
         if (tab.preview) get().pinTab(tab.id);

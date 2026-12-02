@@ -8,7 +8,8 @@ import { useApp, type CommitTab } from "../store/app";
 import { useGit } from "../store/git";
 import { editorOptions } from "./CodeEditor";
 import { FileStats, openHistory, statusColor, SyncMark } from "./History";
-import { ArrowDownIcon, ArrowUpIcon, FileIcon, FileTypeIcon, RowsIcon, SplitIcon } from "./Icons";
+import { ArrowDownIcon, ArrowUpIcon, DiffIcon, FileIcon, FileTypeIcon, RowsIcon, SplitIcon } from "./Icons";
+import { MultiDiff, type DiffEntry, type DiffSides } from "./MultiDiff";
 
 /** Larger sides are not loaded into the editor. */
 const MAX_DIFF_CHARS = 5_000_000;
@@ -18,7 +19,9 @@ export function CommitView({ tab }: { tab: CommitTab }) {
   const root = tab.repo;
   const [details, setDetails] = useState<CommitDetails | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** The file shown on the right; null shows every file's diff at once. */
   const [selected, setSelected] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
     if (!root) return;
@@ -28,7 +31,8 @@ export function CommitView({ tab }: { tab: CommitTab }) {
       .then((d) => {
         if (cancelled) return;
         setDetails(d);
-        setSelected((s) => s ?? d.files[0]?.path ?? null);
+        if (!loaded) setSelected(d.files[0]?.path ?? null);
+        setLoaded(true);
       })
       .catch((e) => !cancelled && setError(errorMessage(e)));
     return () => {
@@ -66,6 +70,12 @@ export function CommitView({ tab }: { tab: CommitTab }) {
         <span className="muted" title={fullDate(details.authorDate)}>
           {details.authorName} · {longAge(details.authorDate)}
         </span>
+        {file && details.files.length > 1 && (
+          <button className="btn view-all-btn" onClick={() => setSelected(null)} title="Show the changes of every file at once">
+            <DiffIcon size={14} />
+            View All Changes
+          </button>
+        )}
       </div>
       <div className="commit-view-body">
         <Allotment proportionalLayout={false}>
@@ -103,13 +113,36 @@ export function CommitView({ tab }: { tab: CommitTab }) {
             {file ? (
               <CommitFileDiff key={file.path} repo={tab.repo} details={details} file={file} />
             ) : (
-              <div className="editor-message">Select a file.</div>
+              <MultiDiff entries={commitEntries(tab.repo, details)} version={0} emptyText="No file changes." />
             )}
           </Allotment.Pane>
         </Allotment>
       </div>
     </div>
   );
+}
+
+/** Every file of the commit, for the all-changes view. */
+function commitEntries(repo: string, details: CommitDetails): DiffEntry[] {
+  const parent = details.parents[0];
+  return details.files.map((f) => ({
+    id: f.path,
+    label: f.path,
+    oldLabel: f.oldPath,
+    letter: f.status,
+    color: statusColor(f.status),
+    additions: f.additions,
+    deletions: f.deletions,
+    openPath: f.status === "D" ? null : join(repo, f.path),
+    async load(): Promise<DiffSides> {
+      if (f.additions === null) return { message: "This file is binary and cannot be shown." };
+      const [before, after] = await Promise.all([
+        parent && f.status !== "A" ? gitApi.fileAt(repo, join(repo, f.oldPath ?? f.path), parent) : Promise.resolve(""),
+        f.status !== "D" ? gitApi.fileAt(repo, join(repo, f.path), details.hash) : Promise.resolve(""),
+      ]);
+      return { original: before ?? "", modified: after ?? "" };
+    },
+  }));
 }
 
 function CommitFileDiff({ repo, details, file }: { repo: string; details: CommitDetails; file: CommitFile }) {

@@ -57,7 +57,7 @@ export function FileTree({ decorate }: { decorate?: DecorationFn }) {
   }, [root, children, expanded, editing]);
 
   // Follow the active editor in the tree, like VS Code.
-  const activePath = activeTab?.kind === "commit" ? undefined : activeTab?.path;
+  const activePath = activeTab?.kind === "commit" || activeTab?.kind === "changes" ? undefined : activeTab?.path;
   useEffect(() => {
     if (activePath) useTree.getState().reveal(activePath);
   }, [activePath]);

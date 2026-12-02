@@ -4,6 +4,7 @@ import { TabBar } from "./TabBar";
 import { CodeEditor } from "./CodeEditor";
 import { DiffView } from "./DiffView";
 import { CommitView } from "./CommitView";
+import { ChangesView } from "./ChangesView";
 import { ConflictBar } from "./ConflictBar";
 import { fileStatus, useGit } from "../store/git";
 
@@ -23,6 +24,7 @@ export function EditorArea() {
         {tab?.kind === "file" && !tab.error && !tab.binary && <CodeEditor path={tab.path} />}
         {tab?.kind === "diff" && <DiffView key={tab.id} tab={tab} />}
         {tab?.kind === "commit" && <CommitView key={tab.id} tab={tab} />}
+        {tab?.kind === "changes" && <ChangesView key={tab.id} tab={tab} />}
       </div>
     </div>
   );

@@ -12,6 +12,7 @@ import {
   ChevronDownIcon,
   ChevronRightIcon,
   CloseIcon,
+  DiffIcon,
   FileIcon,
   FileTypeIcon,
   GitBranchIcon,
@@ -295,13 +296,31 @@ function FileGroup({ group, title, files }: { group: Group; title: string; files
   const [open, setOpen] = useState(true);
   const git = useGit.getState();
 
+  const repo = useGit((s) => s.current);
+  const viewAll = repo && group !== "conflicts" && (
+    <button
+      className="icon-btn"
+      title={group === "staged" ? "View All Staged Changes" : "View All Changes"}
+      onClick={(e) => {
+        e.stopPropagation();
+        useApp.getState().openChanges(repo, group === "staged");
+      }}
+    >
+      <DiffIcon size={14} />
+    </button>
+  );
+
   const actions: ReactNode =
     group === "staged" ? (
-      <button className="icon-btn" title="Unstage All" onClick={(e) => (e.stopPropagation(), git.unstage(files))}>
-        <MinusIcon size={14} />
-      </button>
+      <>
+        {viewAll}
+        <button className="icon-btn" title="Unstage All" onClick={(e) => (e.stopPropagation(), git.unstage(files))}>
+          <MinusIcon size={14} />
+        </button>
+      </>
     ) : group === "changes" ? (
       <>
+        {viewAll}
         <button className="icon-btn" title="Discard All" onClick={(e) => (e.stopPropagation(), git.discard(files))}>
           <UndoIcon size={14} />
         </button>

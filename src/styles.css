@@ -1603,3 +1603,60 @@ button.status-item:hover {
   font-size: 11px;
   color: var(--fg-muted);
 }
+
+/* ---- All changes at once --------------------------------------------------------- */
+
+.multi-diff {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+}
+.multi-diff .diff-actions {
+  align-items: center;
+  gap: 10px;
+}
+.multi-diff-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding-bottom: 40px;
+}
+.multi-diff-file {
+  border-bottom: 1px solid var(--border);
+}
+.multi-diff-header {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px 0 8px;
+  background: var(--bg-side);
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.multi-diff-header:hover {
+  background: var(--bg-hover);
+}
+.multi-diff-host {
+  width: 100%;
+}
+.multi-diff-placeholder {
+  width: 100%;
+}
+.multi-diff-message {
+  padding: 10px 16px;
+  color: var(--fg-muted);
+}
+.view-all-btn {
+  margin-left: auto;
+  height: 24px;
+  padding: 0 10px;
+  gap: 6px;
+  font-size: 12px;
+  flex-shrink: 0;
+}

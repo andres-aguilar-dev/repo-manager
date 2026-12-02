@@ -2,19 +2,20 @@ import { useApp, type Tab } from "../store/app";
 import { useTree } from "../store/tree";
 import { basename, dirname, relative } from "../lib/paths";
 import { useContextMenu, type MenuItem } from "./ContextMenu";
-import { CloseIcon, FileTypeIcon, GitCommitIcon } from "./Icons";
+import { CloseIcon, DiffIcon, FileTypeIcon, GitCommitIcon } from "./Icons";
 import { openHistory } from "./History";
 import { useGit } from "../store/git";
 
 function tabTitle(tab: Tab): string {
   if (tab.kind === "commit") return tab.title.length > 40 ? tab.title.slice(0, 39) + "…" : tab.title;
+  if (tab.kind === "changes") return `${tab.staged ? "Staged Changes" : "Changes"} (${basename(tab.repo)})`;
   const name = basename(tab.path);
   return tab.kind === "diff" ? `${name} (${tab.staged ? "Index" : "Working Tree"})` : name;
 }
 
 /** Parent folder shown next to tabs that share the same file name. */
 function disambiguation(tab: Tab, tabs: Tab[]): string | null {
-  if (tab.kind === "commit") return null;
+  if (tab.kind === "commit" || tab.kind === "changes") return null;
   const name = basename(tab.path);
   const clash = tabs.some((t) => basename(t.path) === name && t.path !== tab.path);
   return clash ? basename(dirname(tab.path)) : null;
@@ -41,6 +42,7 @@ export function TabBar() {
       { label: "Close to the Right", onClick: () => closeMany(tabs.slice(idx + 1).map((t) => t.id)) },
       { label: "Close All", onClick: () => closeMany(tabs.map((t) => t.id)) },
     ];
+    if (tab.kind === "changes") return close;
     if (tab.kind === "commit") {
       return [
         ...close,
@@ -92,9 +94,15 @@ export function TabBar() {
               e.preventDefault();
               showMenu(e.clientX, e.clientY, menuFor(tab));
             }}
-            title={tab.kind === "commit" ? `Commit ${tab.hash}` : tab.path}
+            title={tab.kind === "commit" ? `Commit ${tab.hash}` : tab.kind === "changes" ? tab.repo : tab.path}
           >
-            {tab.kind === "commit" ? <GitCommitIcon size={14} /> : <FileTypeIcon name={basename(tab.path)} size={14} />}
+            {tab.kind === "commit" ? (
+              <GitCommitIcon size={14} />
+            ) : tab.kind === "changes" ? (
+              <DiffIcon size={14} />
+            ) : (
+              <FileTypeIcon name={basename(tab.path)} size={14} />
+            )}
             <span className="tab-title">{tabTitle(tab)}</span>
             {extra && <span className="tab-extra">{extra}</span>}
             <button
