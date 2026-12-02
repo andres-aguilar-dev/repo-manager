@@ -56,7 +56,7 @@ Requirements (once):
 ```bash
 xcode-select --install                                         # git + compilers
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh # Rust
-# Node.js 20+ (e.g. brew install node)
+# Node.js 22 LTS or newer (e.g. brew install node)
 ```
 
 Build the installer:
