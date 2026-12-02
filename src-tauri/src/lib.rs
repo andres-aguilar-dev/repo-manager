@@ -16,6 +16,52 @@ fn initial_folder() -> Option<String> {
         .map(|p| p.to_string_lossy().into_owned())
 }
 
+/// macOS menu bar. Kept minimal on purpose: no "Close Window" (Cmd+W closes
+/// editor tabs) and no Undo/Redo/Select All (Monaco and xterm handle those).
+/// Cut/Copy/Paste must exist for clipboard shortcuts to work in the webview.
+#[cfg(target_os = "macos")]
+fn build_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+    use tauri::menu::{AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu};
+
+    let quit = MenuItem::with_id(app, "quit", "Quit Repo Manager", true, Some("CmdOrCtrl+Q"))?;
+    let app_menu = Submenu::with_items(
+        app,
+        "Repo Manager",
+        true,
+        &[
+            &PredefinedMenuItem::about(app, None, Some(AboutMetadata::default()))?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::hide(app, None)?,
+            &PredefinedMenuItem::hide_others(app, None)?,
+            &PredefinedMenuItem::show_all(app, None)?,
+            &PredefinedMenuItem::separator(app)?,
+            &quit,
+        ],
+    )?;
+    let edit = Submenu::with_items(
+        app,
+        "Edit",
+        true,
+        &[
+            &PredefinedMenuItem::cut(app, None)?,
+            &PredefinedMenuItem::copy(app, None)?,
+            &PredefinedMenuItem::paste(app, None)?,
+        ],
+    )?;
+    let window = Submenu::with_items(
+        app,
+        "Window",
+        true,
+        &[
+            &PredefinedMenuItem::minimize(app, None)?,
+            &PredefinedMenuItem::maximize(app, Some("Zoom"))?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::fullscreen(app, None)?,
+        ],
+    )?;
+    Menu::with_items(app, &[&app_menu, &edit, &window])
+}
+
 pub fn run() {
     env::init();
 
@@ -24,6 +70,20 @@ pub fn run() {
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .manage(watcher::WatchState::default())
         .manage(pty::PtyState::default())
+        .setup(|_app| {
+            #[cfg(target_os = "macos")]
+            {
+                let menu = build_menu(_app.handle())?;
+                _app.set_menu(menu)?;
+                _app.on_menu_event(|app, event| {
+                    if event.id() == "quit" {
+                        use tauri::Emitter;
+                        let _ = app.emit("quit-requested", ());
+                    }
+                });
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             initial_folder,
             fs::list_dir,

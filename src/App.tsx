@@ -22,6 +22,7 @@ import { ContextMenu } from "./components/ContextMenu";
 import { SettingsModal } from "./components/SettingsModal";
 import { Toasts } from "./components/Toasts";
 import { BranchPicker } from "./components/BranchPicker";
+import { QuickOpen } from "./components/QuickOpen";
 import { TerminalPanel } from "./components/TerminalPanel";
 import { useTerminals } from "./store/terminal";
 import { applyTerminalSettings, handlePtyExit, setExitHandler } from "./lib/terminals";
@@ -113,6 +114,8 @@ function useFsEvents() {
 function useCloseGuard() {
   useEffect(() => {
     const win = getCurrentWindow();
+    // Cmd+Q from the app menu goes through the same unsaved-changes check.
+    const unlistenQuit = listen("quit-requested", () => win.close());
     const unlisten = win.onCloseRequested(async (event) => {
       const dirty = docs.openPaths().filter((p) => docs.isDirty(p));
       if (dirty.length === 0) return;
@@ -126,6 +129,7 @@ function useCloseGuard() {
     });
     return () => {
       unlisten.then((fn) => fn());
+      unlistenQuit.then((fn) => fn());
     };
   }, []);
 }
@@ -199,6 +203,7 @@ export default function App() {
       <ContextMenu />
       {modal === "settings" && <SettingsModal />}
       {modal === "branches" && <BranchPicker />}
+      {modal === "quickOpen" && root && <QuickOpen />}
       <Toasts />
     </div>
   );
