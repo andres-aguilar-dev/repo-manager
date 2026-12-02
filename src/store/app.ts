@@ -190,7 +190,11 @@ export const useApp = create<AppState>((set, get) => {
 
   /** Disposes the model of `path` when no tab uses it anymore. */
   const releaseDoc = (path: string) => {
-    if (!get().tabs.some((t) => t.path === path)) docs.closeDoc(path);
+    // Deferred so editors showing the model are unmounted first (Monaco's diff
+    // editor errors if its model is disposed while still attached).
+    setTimeout(() => {
+      if (!get().tabs.some((t) => t.path === path)) docs.closeDoc(path);
+    }, 100);
   };
 
   docs.onDirtyChange((path, dirty) => {
@@ -274,11 +278,12 @@ export const useApp = create<AppState>((set, get) => {
       if (!(await confirmUnsaved(tabs.map((t) => t.path)))) return;
 
       persistSession();
-      for (const p of docs.openPaths()) docs.closeDoc(p);
       const recent = [target, ...get().recent.filter((r) => r !== target)].slice(0, 12);
       writeLS(LS.recent, recent);
       localStorage.setItem(LS.lastRoot, target);
+      const oldDocs = docs.openPaths();
       set({ root: target, recent, tabs: [], activeTabId: null, dirty: {}, cursor: null, language: "" });
+      setTimeout(() => oldDocs.forEach((p) => docs.closeDoc(p)), 100);
       setWindowTitle(target);
       useTree.getState().reset(target);
       fsApi.watchRoot(target).catch((e) => get().toast(`File watching unavailable: ${errorMessage(e)}`, "error"));
@@ -296,10 +301,11 @@ export const useApp = create<AppState>((set, get) => {
       const { tabs } = get();
       if (!(await confirmUnsaved(tabs.map((t) => t.path)))) return;
       persistSession();
-      for (const p of docs.openPaths()) docs.closeDoc(p);
       localStorage.removeItem(LS.lastRoot);
       await fsApi.unwatchRoot().catch(() => {});
+      const oldDocs = docs.openPaths();
       set({ root: null, tabs: [], activeTabId: null, dirty: {} });
+      setTimeout(() => oldDocs.forEach((p) => docs.closeDoc(p)), 100);
       setWindowTitle(null);
     },
 
