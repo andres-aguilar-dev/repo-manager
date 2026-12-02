@@ -59,18 +59,23 @@ interface Decoration {
   badge?: string;
 }
 
-function buildDecorations(status: GitStatus | null): Map<string, Decoration> {
+function buildDecorations(statuses: GitStatus[], appRoot: string | null): Map<string, Decoration> {
   const map = new Map<string, Decoration>();
-  if (!status?.isRepo) return map;
   const folderKind = new Map<string, ChangeKind>();
-  for (const file of status.files) {
-    const unstaged = file.worktree !== ".";
-    const { letter, kind } = fileBadge(file, !unstaged && !file.conflict);
-    map.set(file.path, { color: KIND_COLOR[kind], badge: letter });
-    if (kind === "deleted") continue;
-    for (let d = dirname(file.path); isInside(status.repoRoot, d) && d !== status.repoRoot; d = dirname(d)) {
-      const prev = folderKind.get(d);
-      if (!prev || PRIORITY[kind] > PRIORITY[prev]) folderKind.set(d, kind);
+  for (const status of statuses) {
+    if (!status.isRepo) continue;
+    // Folders are marked up to the repository root, or up to the open folder
+    // for repositories nested inside it.
+    const stop = appRoot && !isInside(status.repoRoot, appRoot) ? appRoot : status.repoRoot;
+    for (const file of status.files) {
+      const unstaged = file.worktree !== ".";
+      const { letter, kind } = fileBadge(file, !unstaged && !file.conflict);
+      map.set(file.path, { color: KIND_COLOR[kind], badge: letter });
+      if (kind === "deleted") continue;
+      for (let d = dirname(file.path); isInside(stop, d) && d !== stop; d = dirname(d)) {
+        const prev = folderKind.get(d);
+        if (!prev || PRIORITY[kind] > PRIORITY[prev]) folderKind.set(d, kind);
+      }
     }
   }
   for (const [dir, kind] of folderKind) map.set(dir, { color: KIND_COLOR[kind], badge: "•" });
@@ -78,7 +83,16 @@ function buildDecorations(status: GitStatus | null): Map<string, Decoration> {
 }
 
 interface GitState {
+  /** Repositories in the open folder: the one containing it and nested ones. */
+  repos: string[];
+  /** Status of every repository, by root. */
+  statuses: Record<string, GitStatus>;
+  /** The repository the panel works on (commit box, branch, history...). */
+  current: string | null;
+  /** Status of the current repository. */
   status: GitStatus | null;
+  /** False until the first search for repositories finishes. */
+  discovered: boolean;
   decorations: Map<string, Decoration>;
   /** Increments after every refresh so diff views can reload. */
   version: number;
@@ -87,8 +101,11 @@ interface GitState {
   amend: boolean;
 
   refresh(): Promise<void>;
-  scheduleRefresh(): void;
+  /** `rediscover` also looks for added or removed repositories. */
+  scheduleRefresh(rediscover?: boolean): void;
   reset(): void;
+  discover(): Promise<void>;
+  selectRepo(repo: string): void;
   setMessage(message: string): void;
   setAmend(amend: boolean): void;
   init(): Promise<void>;
@@ -105,17 +122,34 @@ interface GitState {
 }
 
 const draftKey = (root: string) => `rm.commitDraft:${root}`;
+const selectedKey = (appRoot: string) => `rm.gitRepo:${appRoot}`;
 
 let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+let rediscoverPending = false;
 let refreshing = false;
 let refreshAgain = false;
 
+/** The repository containing `path` (the innermost one for nested repositories). */
+export function repoFor(path: string): string | null {
+  let best: string | null = null;
+  for (const repo of useGit.getState().repos) {
+    if (isInside(repo, path) && (!best || repo.length > best.length)) best = repo;
+  }
+  return best;
+}
+
+/** Git status of a file in whichever repository it belongs to. */
+export function fileStatus(statuses: Record<string, GitStatus>, path: string): GitFile | undefined {
+  const repo = repoFor(path);
+  return repo ? statuses[repo]?.files.find((f) => f.path === path) : undefined;
+}
+
 export const useGit = create<GitState>((set, get) => {
-  const root = () => useApp.getState().root;
+  const root = () => get().current;
 
   /** Runs a git action with a busy label, shows errors and refreshes after. */
-  const action = async (label: string, fn: (root: string) => Promise<void>): Promise<boolean> => {
-    const r = root();
+  const action = async (label: string, fn: (root: string) => Promise<void>, repo?: string | null): Promise<boolean> => {
+    const r = repo ?? root();
     if (!r || get().busy) return false;
     set({ busy: label });
     try {
@@ -131,8 +165,23 @@ export const useGit = create<GitState>((set, get) => {
     }
   };
 
+  /**
+   * Repository the files come from. Files listed by the current repository
+   * stay there (a nested repository shows up in its parent as an untracked
+   * folder); otherwise the innermost repository containing them.
+   */
+  const repoOf = (files: GitFile[]) => {
+    const { current, statuses } = get();
+    if (current && files.every((f) => statuses[current]?.files.some((x) => x.path === f.path))) return current;
+    return (files[0] ? repoFor(files[0].path) : null) ?? current;
+  };
+
   return {
+    repos: [],
+    statuses: {},
+    current: null,
     status: null,
+    discovered: false,
     decorations: new Map(),
     version: 0,
     busy: null,
@@ -140,19 +189,35 @@ export const useGit = create<GitState>((set, get) => {
     amend: false,
 
     async refresh() {
-      const r = root();
-      if (!r) return;
+      const appRoot = useApp.getState().root;
+      const repos = get().repos;
+      if (!appRoot) return;
       if (refreshing) {
         refreshAgain = true;
         return;
       }
       refreshing = true;
       try {
-        const status = await gitApi.status(r);
-        if (root() === r) set((s) => ({ status, decorations: buildDecorations(status), version: s.version + 1 }));
-      } catch (e) {
-        set({ status: null, decorations: new Map() });
-        console.warn("git status failed", e);
+        const results = await Promise.all(
+          repos.map((r) =>
+            gitApi.status(r).catch((e) => {
+              console.warn("git status failed", r, e);
+              return null;
+            }),
+          ),
+        );
+        if (useApp.getState().root !== appRoot || get().repos !== repos) return;
+        const statuses: Record<string, GitStatus> = {};
+        repos.forEach((r, i) => {
+          const status = results[i];
+          if (status?.isRepo) statuses[r] = status;
+        });
+        set((s) => ({
+          statuses,
+          status: s.current ? (statuses[s.current] ?? null) : null,
+          decorations: buildDecorations(Object.values(statuses), appRoot),
+          version: s.version + 1,
+        }));
       } finally {
         refreshing = false;
         if (refreshAgain) {
@@ -162,20 +227,74 @@ export const useGit = create<GitState>((set, get) => {
       }
     },
 
-    scheduleRefresh() {
+    scheduleRefresh(rediscover = false) {
+      rediscoverPending ||= rediscover;
       clearTimeout(refreshTimer);
-      refreshTimer = setTimeout(() => get().refresh(), 250);
+      refreshTimer = setTimeout(() => {
+        if (rediscoverPending) {
+          rediscoverPending = false;
+          get().discover();
+        } else {
+          get().refresh();
+        }
+      }, 250);
+    },
+
+    async discover() {
+      const appRoot = useApp.getState().root;
+      if (!appRoot) return;
+      let repos: string[];
+      try {
+        repos = await gitApi.findRepos(appRoot);
+      } catch (e) {
+        console.warn("git repository search failed", e);
+        repos = [];
+      }
+      if (useApp.getState().root !== appRoot) return;
+      const same = repos.length === get().repos.length && repos.every((r, i) => r === get().repos[i]);
+      if (!same) {
+        // Keep the selection if it still exists, else the remembered one, else the first.
+        const remembered = localStorage.getItem(selectedKey(appRoot));
+        const current = [get().current, remembered].find((r): r is string => !!r && repos.includes(r)) ?? repos[0] ?? null;
+        set({ repos, discovered: true });
+        if (current !== get().current) get().selectRepo(current ?? "");
+      } else {
+        set({ discovered: true });
+      }
+      await get().refresh();
+    },
+
+    selectRepo(repo) {
+      const appRoot = useApp.getState().root;
+      const current = repo && get().repos.includes(repo) ? repo : null;
+      set((s) => ({
+        current,
+        status: current ? (s.statuses[current] ?? null) : null,
+        message: current ? (localStorage.getItem(draftKey(current)) ?? "") : "",
+        amend: false,
+        version: s.version + 1,
+      }));
+      if (appRoot && current) {
+        try {
+          localStorage.setItem(selectedKey(appRoot), current);
+        } catch {
+          // Not remembered.
+        }
+      }
     },
 
     reset() {
-      const r = root();
       set({
+        repos: [],
+        statuses: {},
+        current: null,
         status: null,
+        discovered: false,
         decorations: new Map(),
-        message: r ? (localStorage.getItem(draftKey(r)) ?? "") : "",
+        message: "",
         amend: false,
       });
-      get().refresh();
+      get().discover();
     },
 
     setMessage(msg) {
@@ -189,15 +308,18 @@ export const useGit = create<GitState>((set, get) => {
     },
 
     async init() {
-      await action("Initializing…", (r) => gitApi.init(r));
+      const appRoot = useApp.getState().root;
+      if (!appRoot) return;
+      const ok = await action("Initializing…", (r) => gitApi.init(r), appRoot);
+      if (ok) await get().discover();
     },
 
     async stage(files) {
-      await action("Staging…", (r) => gitApi.stage(r, files.map((f) => f.path)));
+      await action("Staging…", (r) => gitApi.stage(r, files.map((f) => f.path)), repoOf(files));
     },
 
     async unstage(files) {
-      await action("Unstaging…", (r) => gitApi.unstage(r, files.map((f) => f.path)));
+      await action("Unstaging…", (r) => gitApi.unstage(r, files.map((f) => f.path)), repoOf(files));
     },
 
     async discard(files) {
@@ -211,12 +333,15 @@ export const useGit = create<GitState>((set, get) => {
           : "This cannot be undone.";
       const ok = await ask(`Discard changes in ${what}?\n\n${detail}`, { title: "Discard changes", kind: "warning" });
       if (!ok) return;
-      await action("Discarding…", (r) =>
-        gitApi.discard(
-          r,
-          tracked.map((f) => f.path),
-          untracked.map((f) => f.path),
-        ),
+      await action(
+        "Discarding…",
+        (r) =>
+          gitApi.discard(
+            r,
+            tracked.map((f) => f.path),
+            untracked.map((f) => f.path),
+          ),
+        repoOf(files),
       );
       for (const f of untracked) useApp.getState().closeTabsForPath(f.path);
     },

@@ -8,7 +8,7 @@ import "allotment/dist/style.css";
 import "./styles.css";
 import { useApp } from "./store/app";
 import { useTree } from "./store/tree";
-import { useGit } from "./store/git";
+import { fileStatus, useGit } from "./store/git";
 import { monaco } from "./lib/monaco";
 import { applyCssTheme, getTheme } from "./lib/themes";
 import { basename, isMac } from "./lib/paths";
@@ -181,8 +181,8 @@ function useAutoResolve() {
     () =>
       docs.onSaved((path, content) => {
         const git = useGit.getState();
-        const file = git.status?.files.find((f) => f.conflict && f.path === path);
-        if (file && !hasConflictMarkers(content)) {
+        const file = fileStatus(git.statuses, path);
+        if (file?.conflict && !hasConflictMarkers(content)) {
           git.stage([file]).then(() => useApp.getState().toast(`Marked ${basename(path)} as resolved.`));
         }
       }),
@@ -198,7 +198,8 @@ function useFsEvents() {
         useTree.getState().refresh(target);
         docs.reloadChanged(target);
       }
-      useGit.getState().scheduleRefresh();
+      // Changes inside a .git folder may mean a repository was added or removed.
+      useGit.getState().scheduleRefresh(payload.git || payload.overflow);
     });
     const onFocus = () => useGit.getState().scheduleRefresh();
     window.addEventListener("focus", onFocus);

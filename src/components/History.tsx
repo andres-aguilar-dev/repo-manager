@@ -63,13 +63,19 @@ export function RefBadges({ refs, compact }: { refs: string[]; compact?: boolean
   );
 }
 
+/** Opens a commit of the current repository in a tab. */
+function openCommitIn(hash: string, title: string, opts: { preview?: boolean }) {
+  const repo = useGit.getState().current;
+  if (repo) useApp.getState().openCommit(repo, hash, title, opts);
+}
+
 const copy = (text: string, what: string) => {
   navigator.clipboard.writeText(text).then(() => useApp.getState().toast(`Copied ${what}.`));
 };
 
 function commitMenu(c: CommitSummary): MenuItem[] {
   return [
-    { label: "Open Changes", onClick: () => useApp.getState().openCommit(c.hash, `${c.shortHash} ${c.subject}`, { preview: false }) },
+    { label: "Open Changes", onClick: () => openCommitIn(c.hash, `${c.shortHash} ${c.subject}`, { preview: false }) },
     { label: "View Details", onClick: () => openHistory(c.hash) },
     "separator",
     { label: "Copy Commit Hash", onClick: () => copy(c.hash, "commit hash") },
@@ -91,6 +97,13 @@ function useLog(root: string | null, enabled: boolean, query: string, pageSize: 
   useEffect(() => {
     count.current = pageSize;
   }, [root, query, pageSize]);
+
+  // Another repository: drop the previous list right away.
+  useEffect(() => {
+    setLog(null);
+    setLogQuery(null);
+    setError(null);
+  }, [root]);
 
   useEffect(() => {
     if (!root || !enabled) return;
@@ -127,12 +140,12 @@ function useLog(root: string | null, enabled: boolean, query: string, pageSize: 
 // ---- Sidebar section --------------------------------------------------------------
 
 export function HistorySection() {
-  const root = useApp((s) => s.root);
+  const root = useGit((s) => s.current);
   const [open, setOpen] = useState(() => localStorage.getItem(OPEN_KEY) !== "0");
   const { log, error } = useLog(root, open, "", SIDEBAR_LIMIT);
   const activeHash = useApp((s) => {
     const tab = s.tabs.find((t) => t.id === s.activeTabId);
-    return tab?.kind === "commit" ? tab.hash : null;
+    return tab?.kind === "commit" && tab.repo === root ? tab.hash : null;
   });
   const showMenu = useContextMenu((s) => s.show);
 
@@ -145,8 +158,7 @@ export function HistorySection() {
     }
   };
 
-  const openCommit = (c: CommitSummary, preview: boolean) =>
-    useApp.getState().openCommit(c.hash, `${c.shortHash} ${c.subject}`, { preview });
+  const openCommit = (c: CommitSummary, preview: boolean) => openCommitIn(c.hash, `${c.shortHash} ${c.subject}`, { preview });
 
   return (
     <div className="git-group history">
@@ -208,7 +220,7 @@ export function openHistory(hash: string | null) {
 }
 
 export function HistoryModal() {
-  const root = useApp((s) => s.root);
+  const root = useGit((s) => s.current);
   const selected = useHistoryModal((s) => s.selected);
   const [input, setInput] = useState("");
   const [query, setQuery] = useState("");
@@ -317,7 +329,7 @@ export function HistoryModal() {
                   onClick={() => select(c.hash)}
                   onDoubleClick={() => {
                     close();
-                    useApp.getState().openCommit(c.hash, `${c.shortHash} ${c.subject}`, { preview: false });
+                    openCommitIn(c.hash, `${c.shortHash} ${c.subject}`, { preview: false });
                   }}
                 >
                   <SyncMark sync={c.sync} upstream={log?.upstream ?? null} />
@@ -362,7 +374,7 @@ export function statusColor(status: string) {
 
 /** Commit metadata and changed files, without diffs. */
 function CommitInfo({ hash, onSelect }: { hash: string; onSelect(hash: string): void }) {
-  const root = useApp((s) => s.root);
+  const root = useGit((s) => s.current);
   const version = useGit((s) => s.version);
   const [details, setDetails] = useState<CommitDetails | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -395,7 +407,7 @@ function CommitInfo({ hash, onSelect }: { hash: string; onSelect(hash: string): 
           className="btn"
           onClick={() => {
             useApp.getState().setModal(null);
-            useApp.getState().openCommit(d.hash, `${d.hash.slice(0, 7)} ${d.subject}`, { preview: false });
+            openCommitIn(d.hash, `${d.hash.slice(0, 7)} ${d.subject}`, { preview: false });
           }}
         >
           Open Changes

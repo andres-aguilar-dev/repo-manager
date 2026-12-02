@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import * as docs from "../lib/docs";
 import { modelConflicts, resolveAll, revealConflict, type Resolution } from "../lib/conflicts";
 import { useApp } from "../store/app";
-import { useGit } from "../store/git";
+import { fileStatus, useGit } from "../store/git";
 import { getActiveEditor } from "./CodeEditor";
 import { ArrowDownIcon, ArrowUpIcon } from "./Icons";
 
@@ -33,7 +33,7 @@ export function ConflictBar({ path }: { path: string }) {
   const markResolved = async () => {
     const app = useApp.getState();
     if (docs.isDirty(path)) await docs.saveDoc(path);
-    const file = useGit.getState().status?.files.find((f) => f.path === path);
+    const file = fileStatus(useGit.getState().statuses, path);
     if (file) await useGit.getState().stage([file]);
     app.toast("Marked as resolved.");
   };

@@ -458,6 +458,62 @@ pub async fn git_checkout(root: String, branch: String, create: bool) -> Result<
     .await
 }
 
+// ---- Repository discovery ------------------------------------------------------
+
+/// Folders never searched for nested repositories.
+const SKIP_DIRS: &[&str] = &[
+    "node_modules", "target", "dist", "build", "out", "vendor", "Pods", "venv", "__pycache__", "bower_components",
+];
+const MAX_REPO_DEPTH: usize = 4;
+const MAX_REPOS: usize = 50;
+
+fn find_nested_repos(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
+    if depth > MAX_REPO_DEPTH || out.len() >= MAX_REPOS {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let mut dirs: Vec<PathBuf> = entries
+        .filter_map(Result::ok)
+        .filter(|e| e.file_type().map(|t| t.is_dir()).unwrap_or(false))
+        .filter(|e| {
+            let name = e.file_name();
+            let name = name.to_string_lossy();
+            !name.starts_with('.') && !SKIP_DIRS.contains(&name.as_ref())
+        })
+        .map(|e| e.path())
+        .collect();
+    dirs.sort();
+    for sub in dirs {
+        // `.git` is a folder in normal repos and a file in submodules and worktrees.
+        if sub.join(".git").exists() {
+            out.push(sub.clone());
+        }
+        find_nested_repos(&sub, depth + 1, out);
+    }
+}
+
+/// Repositories in `root`: the one containing it (if any) plus nested ones
+/// (subfolders with their own `.git`, like submodules or separate projects).
+fn find_repos(root: &Path) -> Vec<String> {
+    let mut repos = Vec::new();
+    if let Ok(Some(repo)) = open_repo(root) {
+        repos.push(repo.root);
+    }
+    let mut nested = Vec::new();
+    find_nested_repos(root, 1, &mut nested);
+    for dir in nested {
+        if !repos.contains(&dir) {
+            repos.push(dir);
+        }
+    }
+    repos.into_iter().map(|p| p.to_string_lossy().into_owned()).collect()
+}
+
+#[tauri::command]
+pub async fn git_find_repos(root: String) -> Result<Vec<String>, String> {
+    blocking(move || Ok(find_repos(Path::new(&root)))).await
+}
+
 // ---- History -------------------------------------------------------------------
 
 /// A full or abbreviated commit hash. Anything else is rejected so user input
@@ -918,6 +974,30 @@ mod tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn finds_nested_repos() {
+        let top = TempRepo::new("multi");
+        for name in ["frontend", "backend", "libs/shared", "node_modules/dep"] {
+            std::fs::create_dir_all(top.0.join(name)).unwrap();
+            let out = Command::new("git").args(["init", "-q"]).current_dir(top.0.join(name)).output().unwrap();
+            assert!(out.status.success());
+        }
+        std::fs::create_dir_all(top.0.join("docs")).unwrap();
+        let repos = find_repos(&top.0);
+        let rel: Vec<String> = repos
+            .iter()
+            .map(|r| Path::new(r).strip_prefix(&top.0).unwrap().to_string_lossy().into_owned())
+            .collect();
+        // The parent folder is not a repo; node_modules is skipped.
+        assert_eq!(rel, ["backend", "frontend", "libs/shared"]);
+
+        // When the folder itself is a repo it comes first.
+        top.git(&["init", "-q"]);
+        let repos = find_repos(&top.0);
+        assert_eq!(repos.len(), 4);
+        assert_eq!(Path::new(&repos[0]).canonicalize().unwrap(), top.0.canonicalize().unwrap());
     }
 
     #[test]

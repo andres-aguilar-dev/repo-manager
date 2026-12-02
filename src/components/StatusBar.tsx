@@ -1,5 +1,6 @@
 import { useApp } from "../store/app";
 import { useGit } from "../store/git";
+import { basename } from "../lib/paths";
 import { ArrowDownIcon, ArrowUpIcon, GitBranchIcon } from "./Icons";
 
 export function StatusBar() {
@@ -7,6 +8,7 @@ export function StatusBar() {
   const language = useApp((s) => s.language);
   const settings = useApp((s) => s.settings);
   const status = useGit((s) => s.status);
+  const multi = useGit((s) => s.repos.length > 1);
   const busy = useGit((s) => s.busy);
   const branch = status?.detached ? status.headOid?.slice(0, 7) : status?.branch;
   return (
@@ -16,6 +18,7 @@ export function StatusBar() {
           <>
             <button className="status-item" title="Switch Branch" onClick={() => useApp.getState().setModal("branches")}>
               <GitBranchIcon size={12} />
+              {multi && status.repoRoot ? `${basename(status.repoRoot)}: ` : ""}
               {branch}
               {status.operation && <span className="status-op">({status.operation.toUpperCase()})</span>}
             </button>

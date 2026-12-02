@@ -4,6 +4,7 @@ import { basename, dirname, relative } from "../lib/paths";
 import { useContextMenu, type MenuItem } from "./ContextMenu";
 import { CloseIcon, FileTypeIcon, GitCommitIcon } from "./Icons";
 import { openHistory } from "./History";
+import { useGit } from "../store/git";
 
 function tabTitle(tab: Tab): string {
   if (tab.kind === "commit") return tab.title.length > 40 ? tab.title.slice(0, 39) + "…" : tab.title;
@@ -45,7 +46,13 @@ export function TabBar() {
         ...close,
         "separator",
         { label: "Copy Commit Hash", onClick: () => navigator.clipboard.writeText(tab.hash) },
-        { label: "View Details", onClick: () => openHistory(tab.hash) },
+        {
+          label: "View Details",
+          onClick: () => {
+            useGit.getState().selectRepo(tab.repo);
+            openHistory(tab.hash);
+          },
+        },
       ];
     }
     return [

@@ -134,6 +134,7 @@ export const gitApi = {
   operation: (root: string, action: "continue" | "abort") => invoke<void>("git_operation", { root, action }),
   branches: (root: string) => invoke<GitBranch[]>("git_branches", { root }),
   checkout: (root: string, branch: string, create: boolean) => invoke<void>("git_checkout", { root, branch, create }),
+  findRepos: (root: string) => invoke<string[]>("git_find_repos", { root }),
   log: (root: string, skip: number, limit: number, query = "") => invoke<GitLog>("git_log", { root, skip, limit, query }),
   commitDetails: (root: string, hash: string) => invoke<CommitDetails>("git_commit_details", { root, hash }),
 };

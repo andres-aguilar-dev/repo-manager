@@ -15,7 +15,7 @@ const MAX_DIFF_CHARS = 5_000_000;
 
 /** All changes of a commit: changed files on the left, the selected file's diff on the right. */
 export function CommitView({ tab }: { tab: CommitTab }) {
-  const root = useApp((s) => s.root);
+  const root = tab.repo;
   const [details, setDetails] = useState<CommitDetails | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
@@ -53,7 +53,14 @@ export function CommitView({ tab }: { tab: CommitTab }) {
         <span className="commit-view-subject selectable" title={details.subject}>
           {details.subject}
         </span>
-        <button className="link mono" title="Show commit details" onClick={() => openHistory(details.hash)}>
+        <button
+          className="link mono"
+          title="Show commit details"
+          onClick={() => {
+            useGit.getState().selectRepo(tab.repo);
+            openHistory(details.hash);
+          }}
+        >
           {details.hash.slice(0, 7)}
         </button>
         <span className="muted" title={fullDate(details.authorDate)}>
@@ -94,7 +101,7 @@ export function CommitView({ tab }: { tab: CommitTab }) {
           </Allotment.Pane>
           <Allotment.Pane minSize={300}>
             {file ? (
-              <CommitFileDiff key={file.path} details={details} file={file} />
+              <CommitFileDiff key={file.path} repo={tab.repo} details={details} file={file} />
             ) : (
               <div className="editor-message">Select a file.</div>
             )}
@@ -105,11 +112,11 @@ export function CommitView({ tab }: { tab: CommitTab }) {
   );
 }
 
-function CommitFileDiff({ details, file }: { details: CommitDetails; file: CommitFile }) {
+function CommitFileDiff({ repo, details, file }: { repo: string; details: CommitDetails; file: CommitFile }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<IDiffEditor | null>(null);
-  const root = useApp((s) => s.root);
-  const repoRoot = useGit((s) => s.status?.repoRoot ?? root ?? "");
+  const root = repo;
+  const repoRoot = useGit((s) => s.statuses[repo]?.repoRoot ?? repo);
   const settings = useApp((s) => s.settings);
   const [message, setMessage] = useState<string | null>(null);
 

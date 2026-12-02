@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { useApp } from "../store/app";
 import { fileBadge, groupFiles, KIND_COLOR, useGit } from "../store/git";
 import type { GitFile } from "../lib/ipc";
-import { basename, dirname, isMac } from "../lib/paths";
+import { basename, dirname, isMac, relative } from "../lib/paths";
 import { useContextMenu, type MenuItem } from "./ContextMenu";
 import { HistorySection, openHistory } from "./History";
 import {
@@ -19,6 +19,7 @@ import {
   MoreIcon,
   PlusIcon,
   RefreshIcon,
+  RepoIcon,
   UndoIcon,
 } from "./Icons";
 
@@ -27,17 +28,27 @@ type Group = "conflicts" | "staged" | "changes";
 export function GitPanel() {
   const status = useGit((s) => s.status);
   const busy = useGit((s) => s.busy);
+  const discovered = useGit((s) => s.discovered);
+  const repos = useGit((s) => s.repos);
   const root = useApp((s) => s.root);
 
   if (!root) return null;
-  if (!status) return <div className="git-empty">Loading…</div>;
-  if (!status.isRepo) {
+  if (!discovered) return <div className="git-empty">Loading…</div>;
+  if (repos.length === 0) {
     return (
       <div className="git-empty">
-        <p>This folder is not a git repository.</p>
+        <p>No git repositories in this folder.</p>
         <button className="btn primary" onClick={() => useGit.getState().init()} disabled={!!busy}>
           Initialize Repository
         </button>
+      </div>
+    );
+  }
+  if (!status) {
+    return (
+      <div className="git-panel">
+        {repos.length > 1 && <RepoList />}
+        <div className="git-empty">Loading…</div>
       </div>
     );
   }
@@ -45,6 +56,7 @@ export function GitPanel() {
   const groups = groupFiles(status);
   return (
     <div className="git-panel">
+      {repos.length > 1 && <RepoList />}
       <BranchHeader />
       {status.operation && <OperationBanner conflicts={groups.conflicts.length} />}
       <CommitBox stagedCount={groups.staged.length} changesCount={groups.changes.length} />
@@ -55,6 +67,70 @@ export function GitPanel() {
         {status.files.length === 0 && <div className="git-clean">No changes. Working tree clean.</div>}
         <HistorySection />
       </div>
+    </div>
+  );
+}
+
+/** Nested repositories found in the open folder; the selected one drives the panel. */
+function RepoList() {
+  const repos = useGit((s) => s.repos);
+  const statuses = useGit((s) => s.statuses);
+  const current = useGit((s) => s.current);
+  const root = useApp((s) => s.root) ?? "";
+  const [open, setOpen] = useState(true);
+
+  return (
+    <div className="git-group repo-list">
+      <div className="git-group-header" onClick={() => setOpen(!open)}>
+        {open ? <ChevronDownIcon size={14} /> : <ChevronRightIcon size={14} />}
+        <span className="git-group-title">Repositories</span>
+        <div className="git-group-actions">
+          <button
+            className="icon-btn"
+            title="Search for Repositories Again"
+            onClick={(e) => {
+              e.stopPropagation();
+              useGit.getState().discover();
+            }}
+          >
+            <RefreshIcon size={13} />
+          </button>
+        </div>
+        <span className="git-count">{repos.length}</span>
+      </div>
+      {open &&
+        repos.map((repo) => {
+          const st = statuses[repo];
+          const rel = relative(root, repo);
+          const name = rel && !rel.startsWith("/") ? rel : basename(repo);
+          const branch = st ? (st.detached ? (st.headOid?.slice(0, 7) ?? "detached") : (st.branch ?? "")) : "";
+          return (
+            <div
+              key={repo}
+              className={"repo-row" + (repo === current ? " active" : "")}
+              onClick={() => useGit.getState().selectRepo(repo)}
+              title={`${repo}${branch ? ` (${branch})` : ""}`}
+            >
+              <RepoIcon size={14} />
+              <span className="repo-name">{name}</span>
+              <span className="repo-branch">
+                <GitBranchIcon size={11} />
+                {branch}
+              </span>
+              {st && st.behind > 0 && (
+                <span className="repo-sync" title={`${st.behind} to pull`}>
+                  ↓{st.behind}
+                </span>
+              )}
+              {st && st.ahead > 0 && (
+                <span className="repo-sync" title={`${st.ahead} to push`}>
+                  ↑{st.ahead}
+                </span>
+              )}
+              {st && st.files.length > 0 && <span className="git-count">{st.files.length}</span>}
+            </div>
+          );
+        })}
     </div>
   );
 }
@@ -105,7 +181,7 @@ function BranchHeader() {
       </button>
       <div className="git-header-actions">
         {busy && <span className="git-busy">{busy}</span>}
-        <button className="icon-btn" title="Refresh" onClick={() => git.refresh()}>
+        <button className="icon-btn" title="Refresh" onClick={() => git.discover()}>
           <RefreshIcon size={14} />
         </button>
         <button
@@ -166,6 +242,7 @@ function CommitBox({ stagedCount, changesCount }: { stagedCount: number; changes
   const amend = useGit((s) => s.amend);
   const busy = useGit((s) => s.busy);
   const status = useGit((s) => s.status)!;
+  const multi = useGit((s) => s.repos.length > 1);
   const git = useGit.getState();
   const op = status.operation;
 
@@ -183,7 +260,7 @@ function CommitBox({ stagedCount, changesCount }: { stagedCount: number; changes
     <div className="commit-box">
       <textarea
         value={message}
-        placeholder={`Message (${isMac ? "⌘↵" : "Ctrl+Enter"} to commit)`}
+        placeholder={`Message (${isMac ? "⌘↵" : "Ctrl+Enter"} to commit${multi ? ` on "${basename(status.repoRoot)}"` : ""})`}
         rows={Math.min(8, Math.max(2, message.split("\n").length))}
         onChange={(e) => git.setMessage(e.target.value)}
         onKeyDown={(e) => {

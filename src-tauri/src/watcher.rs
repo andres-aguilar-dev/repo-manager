@@ -24,19 +24,23 @@ struct FsChange {
     git: bool,
 }
 
-/// Whether a change inside `.git` can affect what the git panel shows.
-fn is_relevant_git_change(git_dir: &Path, path: &Path) -> bool {
-    let Ok(rel) = path.strip_prefix(git_dir) else {
-        return false;
-    };
-    let rel = rel.to_string_lossy();
-    !(rel.starts_with("objects") || rel.starts_with("logs") || rel.ends_with(".lock"))
+/// For a path inside a `.git` folder (the root's or a nested repository's),
+/// whether the change can affect what the git panel shows. `None` when the
+/// path is not inside a `.git` folder.
+fn git_change(root: &Path, path: &Path) -> Option<bool> {
+    let rel = path.strip_prefix(root).ok()?;
+    let mut parts = rel.components().map(|c| c.as_os_str().to_string_lossy());
+    parts.by_ref().find(|c| c == ".git")?;
+    let inner: Vec<_> = parts.collect();
+    let first = inner.first().map(|s| s.as_ref()).unwrap_or("");
+    let last = inner.last().map(|s| s.as_ref()).unwrap_or("");
+    Some(!(first == "objects" || first == "logs" || last.ends_with(".lock")))
 }
 
 #[tauri::command]
 pub fn watch_root(app: AppHandle, state: State<WatchState>, path: String) -> Result<(), String> {
     let root = PathBuf::from(&path);
-    let git_dir = root.join(".git");
+    let watched = root.clone();
 
     let mut debouncer = new_debouncer(
         Duration::from_millis(200),
@@ -53,10 +57,9 @@ pub fn watch_root(app: AppHandle, state: State<WatchState>, path: String) -> Res
             let mut paths = Vec::new();
             let mut git = false;
             for event in events {
-                if event.path.starts_with(&git_dir) {
-                    git |= is_relevant_git_change(&git_dir, &event.path);
-                } else {
-                    paths.push(event.path.to_string_lossy().into_owned());
+                match git_change(&root, &event.path) {
+                    Some(relevant) => git |= relevant,
+                    None => paths.push(event.path.to_string_lossy().into_owned()),
                 }
             }
             if paths.is_empty() && !git {
@@ -73,7 +76,7 @@ pub fn watch_root(app: AppHandle, state: State<WatchState>, path: String) -> Res
 
     debouncer
         .watcher()
-        .watch(&root, RecursiveMode::Recursive)
+        .watch(&watched, RecursiveMode::Recursive)
         .map_err(|e| e.to_string())?;
 
     // Replacing the previous debouncer stops watching the old folder.
@@ -84,4 +87,19 @@ pub fn watch_root(app: AppHandle, state: State<WatchState>, path: String) -> Res
 #[tauri::command]
 pub fn unwatch_root(state: State<WatchState>) {
     *state.0.lock().unwrap() = None;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn git_changes_in_nested_repos() {
+        let root = Path::new("/w");
+        assert_eq!(git_change(root, Path::new("/w/src/a.ts")), None);
+        assert_eq!(git_change(root, Path::new("/w/.git/index")), Some(true));
+        assert_eq!(git_change(root, Path::new("/w/front/.git/HEAD")), Some(true));
+        assert_eq!(git_change(root, Path::new("/w/front/.git/objects/ab/cd")), Some(false));
+        assert_eq!(git_change(root, Path::new("/w/front/.git/index.lock")), Some(false));
+    }
 }

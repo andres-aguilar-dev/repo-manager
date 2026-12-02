@@ -10,7 +10,7 @@ import type { ReactNode } from "react";
 
 export function Sidebar() {
   const view = useApp((s) => s.sidebarView);
-  const changes = useGit((s) => s.status?.files.length ?? 0);
+  const changes = useGit((s) => Object.values(s.statuses).reduce((n, st) => n + st.files.length, 0));
   return (
     <div className="sidebar">
       <div className="sidebar-tabs">

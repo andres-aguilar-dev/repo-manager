@@ -3,7 +3,7 @@ import { monaco, languageForPath, type IDiffEditor, type ITextModel } from "../l
 import * as docs from "../lib/docs";
 import { gitApi } from "../lib/ipc";
 import { useApp, type DiffTab } from "../store/app";
-import { useGit } from "../store/git";
+import { fileStatus, repoFor, useGit } from "../store/git";
 import { editorOptions } from "./CodeEditor";
 import { ArrowDownIcon, ArrowUpIcon, FileIcon, MinusIcon, PlusIcon, RowsIcon, SplitIcon } from "./Icons";
 
@@ -22,9 +22,9 @@ export function DiffView({ tab }: { tab: DiffTab }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<IDiffEditor | null>(null);
   const settings = useApp((s) => s.settings);
-  const root = useApp((s) => s.root);
   const gitVersion = useGit((s) => s.version);
-  const file = useGit((s) => s.status?.files.find((f) => f.path === tab.path));
+  const root = useGit((s) => (s.repos.length ? repoFor(tab.path) : null));
+  const file = useGit((s) => fileStatus(s.statuses, tab.path));
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {

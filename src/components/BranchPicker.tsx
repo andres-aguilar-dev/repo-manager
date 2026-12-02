@@ -6,7 +6,7 @@ import { QuickPick, type PickItem } from "./QuickPick";
 import { GitBranchIcon, PlusIcon } from "./Icons";
 
 export function BranchPicker() {
-  const root = useApp((s) => s.root);
+  const root = useGit((s) => s.current);
   const [branches, setBranches] = useState<GitBranch[] | null>(null);
   const close = () => useApp.getState().setModal(null);
 

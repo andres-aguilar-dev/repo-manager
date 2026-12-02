@@ -35,6 +35,8 @@ export interface CommitTab {
   /** Synthetic, never a real file: "commit:<hash>". */
   path: string;
   hash: string;
+  /** Root of the repository the commit belongs to. */
+  repo: string;
   title: string;
   preview: boolean;
   binary?: boolean;
@@ -43,7 +45,7 @@ export interface CommitTab {
 
 export type Tab = FileTab | DiffTab | CommitTab;
 
-export const commitTabPath = (hash: string) => `commit:${hash}`;
+export const commitTabPath = (repo: string, hash: string) => `commit:${repo}:${hash}`;
 
 export interface Toast {
   id: number;
@@ -82,7 +84,7 @@ interface AppState {
   pickFile(): Promise<void>;
   clearRecent(): void;
   openDiff(path: string, staged: boolean, opts?: { preview?: boolean }): void;
-  openCommit(hash: string, title: string, opts?: { preview?: boolean }): void;
+  openCommit(repo: string, hash: string, title: string, opts?: { preview?: boolean }): void;
   pinTab(id: string): void;
   activateTab(id: string): void;
   cycleTab(delta: number): void;
@@ -366,11 +368,11 @@ export const useApp = create<AppState>((set, get) => {
       placeTab({ kind: "diff", id: tabId(), path, staged, preview });
     },
 
-    openCommit(hash, title, opts = {}) {
+    openCommit(repo, hash, title, opts = {}) {
       const preview = opts.preview ?? true;
-      const existing = get().tabs.find((t) => t.kind === "commit" && t.hash === hash);
+      const existing = get().tabs.find((t) => t.kind === "commit" && t.hash === hash && t.repo === repo);
       if (existing) return focusTab(existing, preview);
-      placeTab({ kind: "commit", id: tabId(), path: commitTabPath(hash), hash, title, preview });
+      placeTab({ kind: "commit", id: tabId(), path: commitTabPath(repo, hash), hash, repo, title, preview });
     },
 
     pinTab(id) {

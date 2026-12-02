@@ -5,13 +5,13 @@ import { CodeEditor } from "./CodeEditor";
 import { DiffView } from "./DiffView";
 import { CommitView } from "./CommitView";
 import { ConflictBar } from "./ConflictBar";
-import { useGit } from "../store/git";
+import { fileStatus, useGit } from "../store/git";
 
 const mod = isMac ? "⌘" : "Ctrl+";
 
 export function EditorArea() {
   const tab = useActiveTab();
-  const inConflict = useGit((s) => !!tab && tab.kind === "file" && !!s.status?.files.some((f) => f.conflict && f.path === tab.path));
+  const inConflict = useGit((s) => !!tab && tab.kind === "file" && !!fileStatus(s.statuses, tab.path)?.conflict);
   return (
     <div className="editor-area">
       <TabBar />
