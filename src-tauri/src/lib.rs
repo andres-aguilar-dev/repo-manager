@@ -1,7 +1,42 @@
+mod env;
+mod fs;
+mod settings;
+mod watcher;
+
+/// Folder passed on the command line (`repo-manager path/to/project`), if any.
+#[tauri::command]
+fn initial_folder() -> Option<String> {
+    std::env::args()
+        .skip(1)
+        .filter(|a| !a.starts_with('-'))
+        .filter_map(|a| std::fs::canonicalize(a).ok())
+        .find(|p| p.is_dir())
+        .map(|p| p.to_string_lossy().into_owned())
+}
+
 pub fn run() {
+    env::init();
+
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_window_state::Builder::default().build())
+        .manage(watcher::WatchState::default())
+        .invoke_handler(tauri::generate_handler![
+            initial_folder,
+            fs::list_dir,
+            fs::list_files,
+            fs::read_file,
+            fs::write_file,
+            fs::create_file,
+            fs::create_dir,
+            fs::rename_path,
+            fs::delete_path,
+            watcher::watch_root,
+            watcher::unwatch_root,
+            settings::load_settings,
+            settings::save_settings,
+            settings::settings_file_path,
+        ])
         .run(tauri::generate_context!())
         .expect("error while running Repo Manager");
 }
