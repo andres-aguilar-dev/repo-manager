@@ -1022,3 +1022,69 @@ button.status-item:hover {
   padding: 8px;
   color: var(--fg-muted);
 }
+
+/* ---- Merge conflicts ------------------------------------------------------------ */
+
+.conflict-bar {
+  height: 32px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px 0 14px;
+  background: color-mix(in srgb, var(--git-conflict) 9%, var(--bg));
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.conflict-count {
+  color: var(--git-conflict);
+  font-weight: 600;
+  margin-right: 4px;
+}
+.conflict-sep {
+  width: 1px;
+  height: 14px;
+  background: var(--border);
+  margin: 0 6px;
+}
+.link-btn {
+  color: var(--fg-muted);
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+.link-btn:hover {
+  color: var(--fg);
+  background: var(--bg-hover);
+}
+.conflict-resolve {
+  margin-left: auto;
+  height: 22px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.monaco-editor .conflict-current-header {
+  background: var(--conflict-current-strong);
+}
+.monaco-editor .conflict-current {
+  background: var(--conflict-current);
+}
+.monaco-editor .conflict-base {
+  background: color-mix(in srgb, var(--fg-muted) 10%, transparent);
+}
+.monaco-editor .conflict-separator {
+  background: color-mix(in srgb, var(--fg-muted) 14%, transparent);
+}
+.monaco-editor .conflict-incoming {
+  background: var(--conflict-incoming);
+}
+.monaco-editor .conflict-incoming-header {
+  background: var(--conflict-incoming-strong);
+}
+.monaco-editor .conflict-label {
+  color: var(--fg-muted);
+  font-style: italic;
+  opacity: 0.8;
+}

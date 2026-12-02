@@ -10,7 +10,8 @@ import { useTree } from "./store/tree";
 import { useGit } from "./store/git";
 import { monaco } from "./lib/monaco";
 import { applyCssTheme, getTheme } from "./lib/themes";
-import { isMac } from "./lib/paths";
+import { basename, isMac } from "./lib/paths";
+import { hasConflictMarkers } from "./lib/conflicts";
 import * as docs from "./lib/docs";
 import type { FsChange } from "./lib/ipc";
 import { TitleBar } from "./components/TitleBar";
@@ -53,6 +54,21 @@ function useGlobalShortcuts() {
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, []);
+}
+
+/** Saving a conflicted file without markers left marks it as resolved (git add). */
+function useAutoResolve() {
+  useEffect(
+    () =>
+      docs.onSaved((path, content) => {
+        const git = useGit.getState();
+        const file = git.status?.files.find((f) => f.conflict && f.path === path);
+        if (file && !hasConflictMarkers(content)) {
+          git.stage([file]).then(() => useApp.getState().toast(`Marked ${basename(path)} as resolved.`));
+        }
+      }),
+    [],
+  );
 }
 
 function useFsEvents() {
@@ -117,6 +133,7 @@ export default function App() {
 
   useGlobalShortcuts();
   useFsEvents();
+  useAutoResolve();
   useCloseGuard();
 
   const sidebar = (

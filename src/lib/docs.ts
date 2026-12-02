@@ -14,10 +14,21 @@ export type OpenResult = { kind: "text"; model: ITextModel } | { kind: "binary" 
 const docs = new Map<string, Doc>();
 const pending = new Map<string, Promise<OpenResult>>();
 const dirtyListeners = new Set<(path: string, dirty: boolean) => void>();
+const savedListeners = new Set<(path: string, content: string) => void>();
+
+/** Called after a file is written to disk from the editor. */
+export function onSaved(fn: (path: string, content: string) => void) {
+  savedListeners.add(fn);
+  return () => {
+    savedListeners.delete(fn);
+  };
+}
 
 export function onDirtyChange(fn: (path: string, dirty: boolean) => void) {
   dirtyListeners.add(fn);
-  return () => dirtyListeners.delete(fn);
+  return () => {
+    dirtyListeners.delete(fn);
+  };
 }
 
 function updateDirty(doc: Doc) {
@@ -69,9 +80,11 @@ export async function saveDoc(path: string): Promise<boolean> {
   const doc = docs.get(path);
   if (!doc) return false;
   const version = doc.model.getAlternativeVersionId();
-  await fsApi.writeFile(path, doc.model.getValue());
+  const content = doc.model.getValue();
+  await fsApi.writeFile(path, content);
   doc.savedVersion = version;
   updateDirty(doc);
+  savedListeners.forEach((fn) => fn(path, content));
   return true;
 }
 

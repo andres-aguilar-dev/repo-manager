@@ -3,14 +3,18 @@ import { isMac } from "../lib/paths";
 import { TabBar } from "./TabBar";
 import { CodeEditor } from "./CodeEditor";
 import { DiffView } from "./DiffView";
+import { ConflictBar } from "./ConflictBar";
+import { useGit } from "../store/git";
 
 const mod = isMac ? "⌘" : "Ctrl+";
 
 export function EditorArea() {
   const tab = useActiveTab();
+  const inConflict = useGit((s) => !!tab && tab.kind === "file" && !!s.status?.files.some((f) => f.conflict && f.path === tab.path));
   return (
     <div className="editor-area">
       <TabBar />
+      {inConflict && tab && <ConflictBar path={tab.path} />}
       <div className="editor-content">
         {!tab && <EmptyEditor />}
         {tab?.error && <div className="editor-message">{tab.error}</div>}
