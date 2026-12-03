@@ -530,16 +530,91 @@ button.status-item:hover {
   display: flex;
   align-items: center;
   justify-content: center;
+  /* A step darker than the editor, with brighter text, so it reads clearly. */
+  background: var(--bg-side);
+}
+.empty-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 268px;
+  margin-top: -40px;
+}
+.empty-logo {
+  width: 88px;
+  height: 88px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 22px;
+  border: 1px solid color-mix(in srgb, var(--fg) 14%, transparent);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--fg) 9%, var(--bg-side)),
+    color-mix(in srgb, var(--fg) 4%, var(--bg-side))
+  );
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.25);
+  color: color-mix(in srgb, var(--accent) 30%, var(--fg));
+}
+.empty-name {
+  margin-top: 22px;
+  font-size: 27px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: color-mix(in srgb, var(--fg) 55%, #fff);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:root[data-theme="light"] .empty-name {
+  color: color-mix(in srgb, var(--fg) 70%, #000);
+}
+:root[data-theme="light"] .empty-logo {
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.08);
+}
+.empty-sync {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 8px;
+  font-size: 14px;
+  color: var(--accent);
+}
+.empty-sync.pending {
+  color: var(--git-modified);
+}
+.empty-sync.muted {
+  color: var(--fg-muted);
 }
 .shortcut-list {
   display: grid;
-  gap: 10px;
-  color: var(--fg-muted);
+  gap: 12px;
+  width: 100%;
+  margin-top: 46px;
+  color: var(--fg);
 }
 .shortcut {
   display: flex;
-  justify-content: space-between;
-  gap: 40px;
+  align-items: center;
+  gap: 14px;
+}
+.shortcut-icon {
+  display: inline-flex;
+  color: var(--fg);
+  opacity: 0.85;
+}
+.shortcut-label {
+  flex: 1;
+  font-size: 13.5px;
+}
+.shortcut kbd {
+  font-size: 12px;
+  color: var(--fg);
+  background: color-mix(in srgb, var(--fg) 8%, var(--bg-side));
+  border-color: color-mix(in srgb, var(--fg) 10%, transparent);
+  padding: 2px 7px;
+  border-radius: 5px;
 }
 
 /* ---- Welcome ----------------------------------------------------------------- */
@@ -848,10 +923,16 @@ button.status-item:hover {
   gap: 6px;
   min-width: 0;
   height: 24px;
-  padding: 0 6px;
-  margin-left: -6px;
-  border-radius: 5px;
+  padding: 0 6px 0 8px;
+  margin-left: -4px;
+  border-radius: 6px;
   font-weight: 500;
+  border: 1px solid var(--border);
+  background: var(--bg-elev);
+}
+.git-branch > svg:last-child {
+  flex-shrink: 0;
+  color: var(--fg-muted);
 }
 .git-branch span {
   overflow: hidden;

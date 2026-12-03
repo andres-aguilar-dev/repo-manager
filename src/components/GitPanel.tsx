@@ -182,6 +182,7 @@ function BranchHeader() {
       <button className="git-branch" title="Switch Branch" onClick={() => useApp.getState().setModal("branches")}>
         <GitBranchIcon size={14} />
         <span>{branch}</span>
+        <ChevronDownIcon size={12} />
       </button>
       <div className="git-header-actions">
         {busy && <span className="git-busy">{busy}</span>}

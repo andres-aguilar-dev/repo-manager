@@ -1,5 +1,7 @@
+import type { ReactNode } from "react";
+import type { GitStatus } from "../lib/ipc";
 import { useApp, useActiveTab } from "../store/app";
-import { isMac } from "../lib/paths";
+import { basename, isMac } from "../lib/paths";
 import { TabBar } from "./TabBar";
 import { CodeEditor } from "./CodeEditor";
 import { DiffView } from "./DiffView";
@@ -7,6 +9,17 @@ import { CommitView } from "./CommitView";
 import { ChangesView } from "./ChangesView";
 import { ConflictBar } from "./ConflictBar";
 import { fileStatus, useGit } from "../store/git";
+import {
+  ArrowDownIcon,
+  ArrowUpIcon,
+  CheckCircleIcon,
+  FileIcon,
+  FolderIcon,
+  GearIcon,
+  GitBranchIcon,
+  PanelLeftIcon,
+  SquareTerminalIcon,
+} from "./Icons";
 
 const mod = isMac ? "⌘" : "Ctrl+";
 
@@ -31,24 +44,60 @@ export function EditorArea() {
 }
 
 function EmptyEditor() {
-  const hints: [string, string][] = [
-    ["Go to File", `${mod}P`],
-    ["Files", `${mod}⇧E`],
-    ["Source Control", `${mod}⇧G`],
-    ["Toggle Terminal", `${mod}J`],
-    ["Toggle Sidebar", `${mod}B`],
-    ["Settings", `${mod},`],
+  const root = useApp((s) => s.root);
+  const repo = useGit((s) => s.current);
+  const status = useGit((s) => s.status);
+  const hints: [string, string, ReactNode][] = [
+    ["Go to File", `${mod}P`, <FileIcon size={16} />],
+    ["Files", `${mod}⇧E`, <FolderIcon size={16} />],
+    ["Source Control", `${mod}⇧G`, <GitBranchIcon size={16} />],
+    ["Toggle Terminal", `${mod}J`, <SquareTerminalIcon size={16} />],
+    ["Toggle Sidebar", `${mod}B`, <PanelLeftIcon size={16} />],
+    ["Settings", `${mod},`, <GearIcon size={16} />],
   ];
+  const name = basename(repo ?? root ?? "");
   return (
     <div className="empty-editor">
-      <div className="shortcut-list">
-        {hints.map(([label, keys]) => (
-          <div key={label} className="shortcut">
-            <span>{label}</span>
-            <kbd>{keys}</kbd>
-          </div>
-        ))}
+      <div className="empty-inner">
+        <div className="empty-logo">
+          <GitBranchIcon size={40} strokeWidth={2} />
+        </div>
+        {name && <div className="empty-name">{name}</div>}
+        {status && status.repoRoot === repo && <SyncState status={status} />}
+        <div className="shortcut-list">
+          {hints.map(([label, keys, icon]) => (
+            <div key={label} className="shortcut">
+              <span className="shortcut-icon">{icon}</span>
+              <span className="shortcut-label">{label}</span>
+              <kbd>{keys}</kbd>
+            </div>
+          ))}
+        </div>
       </div>
+    </div>
+  );
+}
+
+/** Where the current branch stands against its remote. */
+function SyncState({ status }: { status: GitStatus }) {
+  if (!status.hasRemote) return <div className="empty-sync muted">No remote</div>;
+  if (!status.upstream) return <div className="empty-sync muted">Branch not published</div>;
+  if (status.ahead === 0 && status.behind === 0) {
+    return (
+      <div className="empty-sync">
+        <CheckCircleIcon size={16} />
+        Synced with remote
+      </div>
+    );
+  }
+  const parts = [
+    status.ahead > 0 && `${status.ahead} to push`,
+    status.behind > 0 && `${status.behind} to pull`,
+  ].filter(Boolean);
+  return (
+    <div className="empty-sync pending">
+      {status.ahead > 0 ? <ArrowUpIcon size={15} /> : <ArrowDownIcon size={15} />}
+      {parts.join(" · ")}
     </div>
   );
 }
