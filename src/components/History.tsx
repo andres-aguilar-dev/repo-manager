@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { create } from "zustand";
 import { useApp } from "../store/app";
 import { useGit } from "../store/git";
 import { errorMessage, gitApi, type CommitDetails, type CommitSummary, type CommitSync, type GitLog } from "../lib/ipc";
 import { fullDate, longAge, shortAge } from "../lib/time";
 import { basename, dirname } from "../lib/paths";
+import { graphColor, layoutGraph, type GraphLine, type GraphRow } from "../lib/graph";
 import { useContextMenu, type MenuItem } from "./ContextMenu";
 import {
   ArrowDownIcon,
@@ -12,14 +13,17 @@ import {
   ChevronDownIcon,
   ChevronRightIcon,
   CloseIcon,
+  CloudIcon,
   CopyIcon,
   ExpandIcon,
   FileTypeIcon,
+  GitBranchIcon,
   GitCommitIcon,
   SearchIcon,
+  TagIcon,
 } from "./Icons";
 
-const SIDEBAR_LIMIT = 50;
+const SIDEBAR_LIMIT = 100;
 const PAGE = 200;
 const OPEN_KEY = "rm.historyOpen";
 
@@ -50,15 +54,24 @@ export function RefBadges({ refs, compact }: { refs: string[]; compact?: boolean
     if (r.endsWith("/HEAD")) return [];
     return [{ label: r, kind: r.includes("/") ? "remote" : "branch" }];
   });
-  const shown = compact ? items.slice(0, 2) : items;
+  const icon = (kind: string) =>
+    kind === "remote" ? <CloudIcon size={11} /> : kind === "tag" ? <TagIcon size={11} /> : <GitBranchIcon size={11} />;
+  // In the sidebar only the first ref keeps its name; the rest show as icons (hover for the name).
+  const shown = compact ? items.slice(0, 1) : items;
+  const rest = compact ? items.slice(1) : [];
   return (
     <span className="ref-badges">
       {shown.map((r) => (
         <span key={r.kind + r.label} className={`ref-badge ${r.kind}`} title={r.label}>
-          {r.label}
+          {icon(r.kind)}
+          <span>{r.label}</span>
         </span>
       ))}
-      {compact && items.length > shown.length && <span className="ref-badge more">+{items.length - shown.length}</span>}
+      {rest.map((r) => (
+        <span key={r.kind + r.label} className={`ref-badge icon-only ${r.kind}`} title={r.label}>
+          {icon(r.kind)}
+        </span>
+      ))}
     </span>
   );
 }
@@ -139,48 +152,113 @@ function useLog(root: string | null, enabled: boolean, query: string, pageSize: 
 
 // ---- Sidebar section --------------------------------------------------------------
 
-export function HistorySection() {
+const HEIGHT_KEY = "rm.graphHeight";
+const DEFAULT_HEIGHT = 280;
+const HEADER_H = 24;
+const LANE_W = 11;
+const ROW_H = 22;
+
+function readHeight(): number {
+  const n = Number(localStorage.getItem(HEIGHT_KEY));
+  return Number.isFinite(n) && n >= HEADER_H + 40 ? n : DEFAULT_HEIGHT;
+}
+
+function saveSetting(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Not persisted.
+  }
+}
+
+/**
+ * The commit graph docked at the bottom of the Git panel, with its own scroll.
+ * Drag the edge above its header to resize it; collapsed, only the header stays.
+ */
+export function GraphPane() {
   const root = useGit((s) => s.current);
   const [open, setOpen] = useState(() => localStorage.getItem(OPEN_KEY) !== "0");
-  const { log, error } = useLog(root, open, "", SIDEBAR_LIMIT);
+  const [height, setHeight] = useState(readHeight);
+  const { log, error, loadMore, loadingMore } = useLog(root, open, "", SIDEBAR_LIMIT);
   const activeHash = useApp((s) => {
     const tab = s.tabs.find((t) => t.id === s.activeTabId);
     return tab?.kind === "commit" && tab.repo === root ? tab.hash : null;
   });
   const showMenu = useContextMenu((s) => s.show);
+  const paneRef = useRef<HTMLDivElement>(null);
 
-  const toggle = () => {
-    setOpen(!open);
-    try {
-      localStorage.setItem(OPEN_KEY, open ? "0" : "1");
-    } catch {
-      // Not persisted.
-    }
+  const setOpenSaved = (value: boolean) => {
+    setOpen(value);
+    saveSetting(OPEN_KEY, value ? "1" : "0");
   };
 
+  const startResize = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const handle = e.currentTarget;
+    const pane = paneRef.current;
+    const panel = pane?.parentElement;
+    if (!pane || !panel) return;
+    handle.setPointerCapture(e.pointerId);
+    const startY = e.clientY;
+    const startH = pane.getBoundingClientRect().height;
+    const maxH = panel.getBoundingClientRect().height - 90;
+    let last = startH;
+    const move = (ev: PointerEvent) => {
+      last = Math.round(Math.min(maxH, Math.max(HEADER_H + 60, startH + startY - ev.clientY)));
+      setHeight(last);
+      if (!open) setOpenSaved(true);
+    };
+    const up = () => {
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", up);
+      handle.removeEventListener("pointercancel", up);
+      saveSetting(HEIGHT_KEY, String(last));
+    };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", up);
+    handle.addEventListener("pointercancel", up);
+  };
+
+  const commits = log?.commits ?? [];
+  const graph = useMemo(() => layoutGraph(log?.commits ?? []), [log]);
+  const lanes = Math.min(graph.width, 6);
   const openCommit = (c: CommitSummary, preview: boolean) => openCommitIn(c.hash, `${c.shortHash} ${c.subject}`, { preview });
 
   return (
-    <div className="git-group history">
-      <div className="git-group-header" onClick={toggle}>
+    <div
+      ref={paneRef}
+      className={"graph-pane" + (open ? " open" : "")}
+      style={open ? { height } : undefined}
+    >
+      <div className="pane-sash" onPointerDown={startResize} onDoubleClick={() => (setHeight(DEFAULT_HEIGHT), saveSetting(HEIGHT_KEY, String(DEFAULT_HEIGHT)))} />
+      <div className="git-group-header pane-header" onClick={() => setOpenSaved(!open)}>
         {open ? <ChevronDownIcon size={14} /> : <ChevronRightIcon size={14} />}
-        <span className="git-group-title">Commits</span>
-        <button
-          className="icon-btn history-expand"
-          title="Open Commit History"
-          onClick={(e) => {
-            e.stopPropagation();
-            openHistory(null);
-          }}
-        >
-          <ExpandIcon size={13} />
-        </button>
+        <span className="git-group-title">Graph</span>
+        <div className="git-group-actions">
+          <button
+            className="icon-btn history-expand"
+            title="Open Commit History"
+            onClick={(e) => {
+              e.stopPropagation();
+              openHistory(null);
+            }}
+          >
+            <ExpandIcon size={13} />
+          </button>
+        </div>
       </div>
       {open && (
-        <>
+        <div
+          className="graph-scroll"
+          onScroll={(e) => {
+            const el = e.currentTarget;
+            if (log?.hasMore && el.scrollTop + el.clientHeight > el.scrollHeight - 200) loadMore();
+          }}
+        >
           {error && <div className="git-clean">{error}</div>}
-          {!error && log && log.commits.length === 0 && <div className="git-clean">No commits yet.</div>}
-          {log?.commits.map((c) => (
+          {!error && log && commits.length === 0 && <div className="git-clean">No commits yet.</div>}
+          {commits.map((c, i) => (
             <div
               key={c.hash}
               className={"commit-row" + (c.hash === activeHash ? " active" : "")}
@@ -190,22 +268,53 @@ export function HistorySection() {
                 e.preventDefault();
                 showMenu(e.clientX, e.clientY, commitMenu(c));
               }}
-              title={`${c.subject}\n\n${c.shortHash} · ${c.authorName} · ${fullDate(c.date)}\n${syncLabel(c.sync, log.upstream)}`}
+              title={`${c.subject}\n\n${c.shortHash} · ${c.authorName} · ${fullDate(c.date)}\n${syncLabel(c.sync, log!.upstream)}`}
             >
-              <SyncMark sync={c.sync} upstream={log.upstream} />
+              <GraphCell row={graph.rows[i]} lanes={lanes} head={c.refs.some((r) => r === "HEAD" || r.startsWith("HEAD -> "))} />
               <span className="commit-subject">{c.subject}</span>
               <RefBadges refs={c.refs} compact />
+              {c.sync !== "synced" && <SyncMark sync={c.sync} upstream={log!.upstream} />}
               <span className="commit-age">{shortAge(c.date)}</span>
             </div>
           ))}
-          {log?.hasMore && (
-            <button className="commit-more" onClick={() => openHistory(null)}>
-              Show full history…
-            </button>
-          )}
-        </>
+          {loadingMore && <div className="git-clean">Loading…</div>}
+        </div>
       )}
     </div>
+  );
+}
+
+function GraphCell({ row, lanes, head }: { row: GraphRow | undefined; lanes: number; head: boolean }) {
+  if (!row) return null;
+  const x = (lane: number) => LANE_W / 2 + lane * LANE_W + 2;
+  const mid = ROW_H / 2;
+  const path = (l: GraphLine) => {
+    const x1 = x(l.from);
+    const x2 = x(l.to);
+    if (l.part === "full") return `M${x1} 0V${ROW_H}`;
+    const [y1, y2] = l.part === "top" ? [0, mid] : [mid, ROW_H];
+    if (x1 === x2) return `M${x1} ${y1}V${y2}`;
+    const c = (y1 + y2) / 2;
+    return `M${x1} ${y1}C${x1} ${c} ${x2} ${c} ${x2} ${y2}`;
+  };
+  const cx = x(row.lane);
+  const color = graphColor(row.color);
+  return (
+    <svg className="graph-cell" width={lanes * LANE_W + 4} height={ROW_H} aria-hidden>
+      {row.lines.map((l, i) => (
+        <path key={i} d={path(l)} stroke={graphColor(l.color)} strokeWidth={1.6} fill="none" />
+      ))}
+      {head ? (
+        <>
+          <circle cx={cx} cy={mid} r={5} fill="var(--bg-side)" stroke={color} strokeWidth={2} />
+          <circle cx={cx} cy={mid} r={2} fill={color} />
+        </>
+      ) : row.merge ? (
+        <circle cx={cx} cy={mid} r={3.6} fill="var(--bg-side)" stroke={color} strokeWidth={1.8} />
+      ) : (
+        <circle cx={cx} cy={mid} r={3.8} fill={color} stroke="var(--bg-side)" strokeWidth={1} />
+      )}
+    </svg>
   );
 }
 
@@ -484,7 +593,7 @@ function CommitInfo({ hash, onSelect }: { hash: string; onSelect(hash: string): 
       <div className="commit-files">
         {d.files.map((f) => (
           <div key={f.path} className="commit-file" title={`${STATUS_LABEL[f.status] ?? f.status}: ${f.oldPath ? `${f.oldPath} → ` : ""}${f.path}`}>
-            <FileTypeIcon name={basename(f.path)} size={14} />
+            <FileTypeIcon name={basename(f.path)} size={16} />
             <span className="commit-file-name">{basename(f.path)}</span>
             <span className="commit-file-dir">{f.oldPath ? `${f.oldPath} →` : dirname(f.path) === f.path ? "" : dirname(f.path)}</span>
             <FileStats file={f} />

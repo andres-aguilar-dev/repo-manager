@@ -98,7 +98,7 @@ export function CommitView({ tab }: { tab: CommitTab }) {
                   onClick={() => setSelected(f.path)}
                   title={`${f.oldPath ? `${f.oldPath} → ` : ""}${f.path}`}
                 >
-                  <FileTypeIcon name={basename(f.path)} size={14} />
+                  <FileTypeIcon name={basename(f.path)} size={16} />
                   <span className={"commit-file-name" + (f.status === "D" ? " deleted" : "")}>{basename(f.path)}</span>
                   <span className="commit-file-dir">{dirname(f.path) === f.path ? "" : dirname(f.path)}</span>
                   <FileStats file={f} />

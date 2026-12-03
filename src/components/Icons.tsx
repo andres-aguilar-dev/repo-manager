@@ -1,4 +1,5 @@
-import type { ReactNode, SVGProps } from "react";
+import { useSyncExternalStore, type ReactNode, type SVGProps } from "react";
+import materialIcons from "../lib/material-icons.json";
 
 type IconProps = SVGProps<SVGSVGElement> & { size?: number };
 
@@ -208,6 +209,13 @@ export const CopyIcon = make(
     <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
   </>,
 );
+export const CloudIcon = make(<path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z" />);
+export const TagIcon = make(
+  <>
+    <path d="M12.59 2.59A2 2 0 0 0 11.17 2H4a2 2 0 0 0-2 2v7.17a2 2 0 0 0 .59 1.41l8.7 8.7a2.43 2.43 0 0 0 3.42 0l6.58-6.58a2.43 2.43 0 0 0 0-3.42Z" />
+    <circle cx="7.5" cy="7.5" r=".5" fill="currentColor" />
+  </>,
+);
 export const SearchIcon = make(
   <>
     <circle cx="11" cy="11" r="8" />
@@ -215,62 +223,77 @@ export const SearchIcon = make(
   </>,
 );
 
-const EXT_COLORS: Record<string, string> = {
-  ts: "#3178c6",
-  tsx: "#3178c6",
-  mts: "#3178c6",
-  cts: "#3178c6",
-  js: "#e8c547",
-  jsx: "#e8c547",
-  mjs: "#e8c547",
-  cjs: "#e8c547",
-  rs: "#dea584",
-  go: "#00add8",
-  py: "#4b8bbe",
-  rb: "#cc342d",
-  java: "#e76f00",
-  kt: "#a97bff",
-  swift: "#f05138",
-  c: "#5c8fbf",
-  h: "#5c8fbf",
-  cpp: "#f34b7d",
-  cs: "#68217a",
-  php: "#777bb3",
-  json: "#cbcb41",
-  jsonc: "#cbcb41",
-  md: "#519aba",
-  mdx: "#519aba",
-  css: "#a074c4",
-  scss: "#cd6799",
-  less: "#a074c4",
-  html: "#e34c26",
-  vue: "#41b883",
-  svelte: "#ff3e00",
-  yml: "#cb4b4b",
-  yaml: "#cb4b4b",
-  toml: "#9c6b4b",
-  sh: "#89e051",
-  zsh: "#89e051",
-  bash: "#89e051",
-  sql: "#e38c00",
-  svg: "#ffb13b",
-  png: "#a074c4",
-  jpg: "#a074c4",
-  jpeg: "#a074c4",
-  gif: "#a074c4",
-  lock: "#8a8a8a",
-  env: "#e5c07b",
-  dockerfile: "#2496ed",
-};
-
-export function fileColor(name: string): string | undefined {
-  const lower = name.toLowerCase();
-  if (lower === "dockerfile") return EXT_COLORS.dockerfile;
-  if (lower.startsWith(".env")) return EXT_COLORS.env;
-  const ext = lower.includes(".") ? lower.split(".").pop()! : "";
-  return EXT_COLORS[ext];
+type IconTable = Record<string, string>;
+interface IconVariant {
+  fileNames: IconTable;
+  fileExtensions: IconTable;
+  folderNames: IconTable;
+  folderNamesExpanded: IconTable;
 }
 
-export function FileTypeIcon({ name, size = 15 }: { name: string; size?: number }) {
-  return <FileIcon size={size} style={{ color: fileColor(name) ?? "var(--fg-muted)", flexShrink: 0 }} />;
+const LIGHT = document.documentElement;
+const isLight = () => LIGHT.dataset.theme === "light";
+
+/** Light themes use the light overrides first, then the regular table. */
+function lookup(pick: (v: IconVariant) => IconTable, key: string): string | undefined {
+  if (isLight()) {
+    const hit = pick(materialIcons.light as IconVariant)[key];
+    if (hit) return hit;
+  }
+  return pick(materialIcons.dark as IconVariant)[key];
+}
+
+/** Material Icon Theme name for a file, resolved like VS Code: file name, then the longest extension. */
+export function fileIconName(name: string): string {
+  const lower = name.toLowerCase();
+  const byName = lookup((v) => v.fileNames, lower);
+  if (byName) return byName;
+  // "a.controller.spec.ts" tries "controller.spec.ts", "spec.ts", "ts".
+  for (let i = lower.indexOf("."); i >= 0; i = lower.indexOf(".", i + 1)) {
+    const hit = lookup((v) => v.fileExtensions, lower.slice(i + 1));
+    if (hit) return hit;
+  }
+  return materialIcons.defaults.file;
+}
+
+export function folderIconName(name: string, open: boolean): string {
+  const lower = name.toLowerCase();
+  const hit = lookup((v) => (open ? v.folderNamesExpanded : v.folderNames), lower);
+  return hit ?? (open ? materialIcons.defaults.folderExpanded : materialIcons.defaults.folder);
+}
+
+/** Re-renders icons when the theme switches between light and dark. */
+function useThemeKind() {
+  return useSyncExternalStore(
+    (cb) => {
+      const obs = new MutationObserver(cb);
+      obs.observe(LIGHT, { attributes: true, attributeFilter: ["data-theme"] });
+      return () => obs.disconnect();
+    },
+    () => LIGHT.dataset.theme ?? "dark",
+  );
+}
+
+function MaterialIcon({ icon, size }: { icon: string; size: number }) {
+  return (
+    <img
+      className="material-icon"
+      src={`/material-icons/${icon}.svg`}
+      width={size}
+      height={size}
+      alt=""
+      draggable={false}
+      aria-hidden
+    />
+  );
+}
+
+export function FileTypeIcon({ name, size = 16 }: { name: string; size?: number }) {
+  useThemeKind();
+  return <MaterialIcon icon={fileIconName(name)} size={size} />;
+}
+
+export function FolderTypeIcon({ name, open, size = 16 }: { name: string; open: boolean; size?: number }) {
+  useThemeKind();
+  return <MaterialIcon icon={folderIconName(name, open)} size={size} />;
 }

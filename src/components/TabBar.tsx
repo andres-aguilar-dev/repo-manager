@@ -101,7 +101,7 @@ export function TabBar() {
             ) : tab.kind === "changes" ? (
               <DiffIcon size={14} />
             ) : (
-              <FileTypeIcon name={basename(tab.path)} size={14} />
+              <FileTypeIcon name={basename(tab.path)} size={16} />
             )}
             <span className="tab-title">{tabTitle(tab)}</span>
             {extra && <span className="tab-extra">{extra}</span>}

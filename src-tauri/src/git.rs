@@ -5,8 +5,11 @@
 //! work as usual.
 
 use serde::Serialize;
+use std::collections::HashMap;
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+use std::sync::{Mutex, OnceLock};
 
 use crate::env;
 
@@ -27,6 +30,10 @@ pub struct GitFile {
     pub conflict: bool,
     /// Conflict kind for unmerged paths: UU, AA, DU, UD, AU, UA, DD.
     pub conflict_kind: Option<String>,
+    /// Blob of the file in HEAD (the original path for renames), if any.
+    pub head_oid: Option<String>,
+    /// Blob of the file in the index, if any.
+    pub index_oid: Option<String>,
 }
 
 #[derive(Serialize, Debug, Default)]
@@ -46,9 +53,16 @@ pub struct GitStatus {
     pub files: Vec<GitFile>,
 }
 
+#[derive(Clone)]
 struct Repo {
     root: PathBuf,
     git_dir: PathBuf,
+}
+
+/// Repositories already looked up, by the folder they were asked for.
+fn repo_cache() -> &'static Mutex<HashMap<PathBuf, Repo>> {
+    static CACHE: OnceLock<Mutex<HashMap<PathBuf, Repo>>> = OnceLock::new();
+    CACHE.get_or_init(Default::default)
 }
 
 fn git(cwd: &Path) -> Command {
@@ -103,8 +117,18 @@ fn open_repo(dir: &Path) -> Result<Option<Repo>, String> {
     }
 }
 
+/// Like `open_repo`, but remembers the answer so most git commands do not
+/// spawn `git rev-parse` first. An entry is dropped once its git dir is gone.
 fn require_repo(dir: &str) -> Result<Repo, String> {
-    open_repo(Path::new(dir))?.ok_or_else(|| "Not a git repository".to_string())
+    let key = PathBuf::from(dir);
+    if let Some(repo) = repo_cache().lock().unwrap().get(&key) {
+        if repo.git_dir.exists() {
+            return Ok(repo.clone());
+        }
+    }
+    let repo = open_repo(&key)?.ok_or_else(|| "Not a git repository".to_string())?;
+    repo_cache().lock().unwrap().insert(key, repo.clone());
+    Ok(repo)
 }
 
 fn operation(git_dir: &Path) -> Option<String> {
@@ -119,6 +143,11 @@ fn operation(git_dir: &Path) -> Option<String> {
         .iter()
         .find(|(file, _)| git_dir.join(file).exists())
         .map(|(_, op)| op.to_string())
+}
+
+/// An object id from porcelain output; all zeros means "not there".
+fn blob_oid(oid: &str) -> Option<String> {
+    (!oid.is_empty() && oid.bytes().any(|b| b != b'0')).then(|| oid.to_string())
 }
 
 /// Parses `git status --porcelain=v2 --branch -z` output.
@@ -176,6 +205,8 @@ fn parse_status(out: &str, root: &Path, status: &mut GitStatus) {
                     worktree: xy[1],
                     conflict: false,
                     conflict_kind: None,
+                    head_oid: blob_oid(parts[6]),
+                    index_oid: blob_oid(parts[7]),
                 });
             }
             b'u' => {
@@ -193,6 +224,7 @@ fn parse_status(out: &str, root: &Path, status: &mut GitStatus) {
                     worktree: 'U',
                     conflict: true,
                     conflict_kind: Some(parts[1].to_string()),
+                    ..Default::default()
                 });
             }
             b'?' => {
@@ -203,8 +235,7 @@ fn parse_status(out: &str, root: &Path, status: &mut GitStatus) {
                     orig_rel_path: None,
                     index: '.',
                     worktree: '?',
-                    conflict: false,
-                    conflict_kind: None,
+                    ..Default::default()
                 });
             }
             _ => {}
@@ -246,7 +277,87 @@ pub async fn git_status(root: String) -> Result<GitStatus, String> {
 
 #[tauri::command]
 pub async fn git_init(root: String) -> Result<(), String> {
+    repo_cache().lock().unwrap().clear();
     blocking(move || run_ok(Path::new(&root), &["init"]).map(|_| ())).await
+}
+
+/// Blobs larger than this are not sent to the UI.
+const MAX_BLOB_SIZE: usize = 2_000_000;
+
+#[derive(Serialize, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Blob {
+    /// Text of the blob; `None` when missing, binary or too large.
+    pub content: Option<String>,
+    pub binary: bool,
+    pub too_large: bool,
+}
+
+/// Reads several blobs by object id with a single `git cat-file --batch`.
+fn read_blobs(root: &Path, oids: &[String]) -> Result<Vec<Blob>, String> {
+    if oids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut child = git(root)
+        .args(["cat-file", "--batch"])
+        .stdin(Stdio::piped())
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    let mut input = String::new();
+    for oid in oids {
+        // Object ids only: anything else could be read as a revision.
+        if !oid.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(format!("Invalid object id {oid}"));
+        }
+        input.push_str(oid);
+        input.push('\n');
+    }
+    let mut stdin = child.stdin.take().ok_or("git cat-file has no stdin")?;
+    // Written from another thread so a full stdout pipe cannot block it.
+    let writer = std::thread::spawn(move || stdin.write_all(input.as_bytes()));
+    let mut out = BufReader::new(child.stdout.take().ok_or("git cat-file has no stdout")?);
+    let mut blobs = Vec::with_capacity(oids.len());
+    for _ in oids {
+        let mut header = String::new();
+        if out.read_line(&mut header).map_err(|e| e.to_string())? == 0 {
+            break;
+        }
+        // "<oid> <type> <size>" or "<oid> missing".
+        let size = match header.trim_end().rsplit_once(' ') {
+            Some((_, size)) => size.parse::<usize>().ok(),
+            None => None,
+        };
+        let Some(size) = size else {
+            blobs.push(Blob::default());
+            continue;
+        };
+        if size > MAX_BLOB_SIZE {
+            // Skip the content (and its trailing newline) without keeping it.
+            std::io::copy(&mut (&mut out).take(size as u64 + 1), &mut std::io::sink()).map_err(|e| e.to_string())?;
+            blobs.push(Blob { too_large: true, ..Default::default() });
+            continue;
+        }
+        let mut bytes = vec![0; size + 1]; // content + trailing newline
+        out.read_exact(&mut bytes).map_err(|e| e.to_string())?;
+        bytes.pop();
+        blobs.push(if bytes.iter().take(8000).any(|b| *b == 0) {
+            Blob { binary: true, ..Default::default() }
+        } else {
+            Blob { content: Some(String::from_utf8_lossy(&bytes).into_owned()), ..Default::default() }
+        });
+    }
+    let _ = writer.join();
+    let _ = child.wait();
+    if blobs.len() != oids.len() {
+        return Err("git cat-file ended early".to_string());
+    }
+    Ok(blobs)
+}
+
+/// Contents of the given blobs (ids from `git_status`), in the same order.
+#[tauri::command]
+pub async fn git_blobs(root: String, oids: Vec<String>) -> Result<Vec<Blob>, String> {
+    blocking(move || read_blobs(Path::new(&root), &oids)).await
 }
 
 /// Content of `path` at a revision: "HEAD", "INDEX", a conflict stage
@@ -882,6 +993,10 @@ mod tests {
         let f = &status.files[0];
         assert_eq!((f.index, f.worktree), ('.', 'M'));
         assert_eq!(f.path, "/repo/src/main.ts");
+        assert_eq!((f.head_oid.as_deref(), f.index_oid.as_deref()), (Some("aaa"), Some("bbb")));
+        assert_eq!(status.files[1].head_oid, None);
+        assert_eq!(status.files[2].index_oid.as_deref(), Some("eee"));
+        assert_eq!(status.files[3].index_oid, None);
 
         assert_eq!(status.files[1].rel_path, "new file.ts");
         assert_eq!(status.files[1].index, 'A');
@@ -893,6 +1008,22 @@ mod tests {
         assert!(status.files[3].conflict);
         assert_eq!(status.files[3].conflict_kind.as_deref(), Some("UU"));
         assert_eq!(status.files[4].worktree, '?');
+    }
+
+    #[test]
+    fn reads_blobs_by_id() {
+        let repo = TempRepo::new("blobs");
+        repo.git(&["init", "-q"]);
+        repo.commit("a.txt", "hello\n", "first");
+        let status = read_status(repo.path()).unwrap();
+        assert!(status.files.is_empty());
+        std::fs::write(Path::new(repo.path()).join("a.txt"), "changed\n").unwrap();
+        let status = read_status(repo.path()).unwrap();
+        let oid = status.files[0].index_oid.clone().unwrap();
+        let blobs = read_blobs(Path::new(repo.path()), &[oid, "0123456789abcdef0123456789abcdef01234567".into()]).unwrap();
+        assert_eq!(blobs[0].content.as_deref(), Some("hello\n"));
+        assert_eq!(blobs[1], Blob::default());
+        assert!(read_blobs(Path::new(repo.path()), &["HEAD:a.txt".into()]).is_err());
     }
 
     #[test]

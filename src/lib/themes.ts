@@ -210,7 +210,7 @@ export const THEMES: AppTheme[] = [
     fg: "#d6d6dd",
     muted: "#8b8b93",
     dim: "#505057",
-    accent: "#4c9df3",
+    accent: "#2f7fe8",
     accentFg: "#ffffff",
     selection: "#2d4a6e",
     lineHighlight: "#1f1f1f",

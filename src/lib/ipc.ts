@@ -17,6 +17,8 @@ export interface FsChange {
   paths: string[];
   overflow: boolean;
   git: boolean;
+  /** A changed path is not ignored by git. */
+  worktree: boolean;
 }
 
 /** Typed wrappers around the Rust commands. */
@@ -43,6 +45,17 @@ export interface GitFile {
   worktree: string;
   conflict: boolean;
   conflictKind: string | null;
+  /** Blob in HEAD (the original path for renames), if any. */
+  headOid: string | null;
+  /** Blob in the index, if any. */
+  indexOid: string | null;
+}
+
+/** A blob read by id: `content` is null when missing, binary or too large. */
+export interface GitBlob {
+  content: string | null;
+  binary: boolean;
+  tooLarge: boolean;
 }
 
 export interface GitStatus {
@@ -124,6 +137,7 @@ export const gitApi = {
   status: (root: string) => invoke<GitStatus>("git_status", { root }),
   init: (root: string) => invoke<void>("git_init", { root }),
   fileAt: (root: string, path: string, rev: GitRev) => invoke<string | null>("git_file_at", { root, path, rev }),
+  blobs: (root: string, oids: string[]) => invoke<GitBlob[]>("git_blobs", { root, oids }),
   stage: (root: string, paths: string[]) => invoke<void>("git_stage", { root, paths }),
   unstage: (root: string, paths: string[]) => invoke<void>("git_unstage", { root, paths }),
   discard: (root: string, tracked: string[], untracked: string[]) => invoke<void>("git_discard", { root, tracked, untracked }),

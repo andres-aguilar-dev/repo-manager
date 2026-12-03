@@ -24,6 +24,8 @@ export interface DiffEntry {
   deletions?: number | null;
   /** Absolute path of the file in the working tree, to open it. Null when deleted. */
   openPath?: string | null;
+  /** When given, the diff reloads only when this changes (else on every `version`). */
+  stamp?: string;
   load(): Promise<DiffSides>;
 }
 
@@ -41,6 +43,8 @@ export function MultiDiff({ entries, version, emptyText }: { entries: DiffEntry[
   const settings = useApp((s) => s.settings);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  /** Last measured height of each file's diff, kept while its editor is unmounted. */
+  const heights = useRef(new Map<string, number>()).current;
 
   return (
     <div className="multi-diff">
@@ -74,7 +78,7 @@ export function MultiDiff({ entries, version, emptyText }: { entries: DiffEntry[
               title={entry.oldLabel ? `${entry.oldLabel} → ${entry.label}` : entry.label}
             >
               {collapsed[entry.id] ? <ChevronRightIcon size={14} /> : <ChevronDownIcon size={14} />}
-              <FileTypeIcon name={basename(entry.label)} size={14} />
+              <FileTypeIcon name={basename(entry.label)} size={16} />
               <span className={"commit-file-name" + (entry.letter === "D" ? " deleted" : "")}>{basename(entry.label)}</span>
               <span className="commit-file-dir">
                 {entry.oldLabel ? `${entry.oldLabel} →` : dirname(entry.label) === entry.label ? "" : dirname(entry.label)}
@@ -96,7 +100,7 @@ export function MultiDiff({ entries, version, emptyText }: { entries: DiffEntry[
                 {entry.letter}
               </span>
             </div>
-            {!collapsed[entry.id] && <LazyDiff entry={entry} version={version} scrollRoot={scrollRef} />}
+            {!collapsed[entry.id] && <LazyDiff entry={entry} version={version} scrollRoot={scrollRef} heights={heights} />}
           </section>
         ))}
       </div>
@@ -104,35 +108,121 @@ export function MultiDiff({ entries, version, emptyText }: { entries: DiffEntry[
   );
 }
 
-/** Mounts the diff editor once the section is close to the visible area. */
-function LazyDiff({ entry, version, scrollRoot }: { entry: DiffEntry; version: number; scrollRoot: React.RefObject<HTMLDivElement | null> }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [visible, setVisible] = useState(false);
+/** Sticky file header height (28px + border). */
+const HEADER_H = 29;
+/** Placeholder height before a file's diff has been measured. */
+const ESTIMATE = 240;
 
-  useEffect(() => {
-    if (visible || !ref.current) return;
-    const observer = new IntersectionObserver((items) => items.some((i) => i.isIntersecting) && setVisible(true), {
-      root: scrollRoot.current,
-      rootMargin: "800px 0px",
-    });
-    observer.observe(ref.current);
-    return () => observer.disconnect();
-  }, [visible, scrollRoot]);
-
-  if (!visible) {
-    const lines = (entry.additions ?? 0) + (entry.deletions ?? 0);
-    return <div ref={ref} className="multi-diff-placeholder" style={{ height: Math.min(400, 60 + lines * 19) }} />;
+// Diff editors are created one per frame, so opening the view never blocks.
+const mountQueue: (() => void)[] = [];
+let mountRunning = false;
+function scheduleMount(fn: () => void): () => void {
+  mountQueue.push(fn);
+  if (!mountRunning) {
+    mountRunning = true;
+    requestAnimationFrame(runMount);
   }
-  return <DiffBlock entry={entry} version={version} />;
+  return () => {
+    const i = mountQueue.indexOf(fn);
+    if (i >= 0) mountQueue.splice(i, 1);
+  };
+}
+function runMount() {
+  mountQueue.shift()?.();
+  if (mountQueue.length) setTimeout(() => requestAnimationFrame(runMount), 0);
+  else mountRunning = false;
 }
 
-function DiffBlock({ entry, version }: { entry: DiffEntry; version: number }) {
+/**
+ * Keeps an editor only while its section is near the visible area: mounted
+ * within 400px, unmounted beyond 2000px. Unmounted sections keep their last
+ * height so the scroll position does not jump.
+ */
+function LazyDiff(props: {
+  entry: DiffEntry;
+  version: number;
+  scrollRoot: React.RefObject<HTMLDivElement | null>;
+  heights: Map<string, number>;
+}) {
+  const { entry, scrollRoot, heights } = props;
+  const ref = useRef<HTMLDivElement>(null);
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    const el = ref.current;
+    const root = scrollRoot.current;
+    if (!el || !root) return;
+    let cancel: (() => void) | null = null;
+    const near = new IntersectionObserver(
+      (items) => {
+        if (items.some((i) => i.isIntersecting) && !cancel) {
+          cancel = scheduleMount(() => {
+            cancel = null;
+            setMounted(true);
+          });
+        }
+      },
+      { root, rootMargin: "400px 0px" },
+    );
+    const far = new IntersectionObserver(
+      (items) => {
+        if (items.every((i) => !i.isIntersecting)) {
+          cancel?.();
+          cancel = null;
+          setMounted(false);
+        }
+      },
+      { root, rootMargin: "2000px 0px" },
+    );
+    near.observe(el);
+    far.observe(el);
+    return () => {
+      near.disconnect();
+      far.disconnect();
+      cancel?.();
+    };
+  }, [scrollRoot]);
+
+  const height = heights.get(entry.id) ?? ESTIMATE;
+  return (
+    <div ref={ref} className="multi-diff-slot" style={mounted ? undefined : { height }}>
+      {mounted && (
+        <DiffBlock
+          entry={entry}
+          version={props.version}
+          scrollRoot={scrollRoot}
+          initialHeight={height}
+          onHeight={(h) => heights.set(entry.id, h)}
+        />
+      )}
+    </div>
+  );
+}
+
+/**
+ * One file's diff. The editor is only as tall as the visible area and sticks
+ * to the top while its section scrolls past; the page scroll drives the
+ * editor's own scroll, so Monaco renders just the visible lines however long
+ * the diff is (the same trick as VS Code's multi-diff editor).
+ */
+function DiffBlock(props: {
+  entry: DiffEntry;
+  version: number;
+  scrollRoot: React.RefObject<HTMLDivElement | null>;
+  initialHeight: number;
+  onHeight(height: number): void;
+}) {
+  const { entry, version, scrollRoot } = props;
+  const bodyRef = useRef<HTMLDivElement>(null);
   const hostRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<IDiffEditor | null>(null);
   const modelsRef = useRef<{ original: ITextModel; modified: ITextModel } | null>(null);
   const settings = useApp((s) => s.settings);
-  const [height, setHeight] = useState(120);
+  const [height, setHeight] = useState(props.initialHeight);
+  const [viewHeight, setViewHeight] = useState(() => Math.max(120, (scrollRoot.current?.clientHeight ?? 800) - HEADER_H));
   const [message, setMessage] = useState<string | null>(null);
+  const onHeight = useRef(props.onHeight);
+  onHeight.current = props.onHeight;
 
   useEffect(() => {
     const s = useApp.getState().settings;
@@ -150,26 +240,61 @@ function DiffBlock({ entry, version }: { entry: DiffEntry; version: number }) {
       minimap: { enabled: false },
       hideUnchangedRegions: { enabled: true, contextLineCount: 3, minimumLineCount: 3, revealLineCount: 20 },
       padding: { top: 4, bottom: 4 },
-      // The page scrolls, not each editor.
-      scrollbar: { vertical: "hidden", horizontalScrollbarSize: 8, useShadows: false, alwaysConsumeMouseWheel: false },
+      // The page scrolls, not each editor: wheel events go to the page.
+      scrollbar: { vertical: "hidden", handleMouseWheel: false, horizontalScrollbarSize: 8, useShadows: false, alwaysConsumeMouseWheel: false },
       overviewRulerLanes: 0,
       quickSuggestions: false,
       links: false,
       fixedOverflowWidgets: true,
       folding: false,
+      stickyScroll: { enabled: false },
+      maxComputationTime: 2000,
     });
     editorRef.current = editor;
 
+    const root = scrollRoot.current;
+    const body = bodyRef.current;
+    // Page scroll -> editor scroll: how far the section's top has gone under the header.
+    const sync = () => {
+      if (!root || !body) return;
+      const offset = Math.max(0, root.getBoundingClientRect().top + HEADER_H - body.getBoundingClientRect().top);
+      editor.getModifiedEditor().setScrollTop(offset);
+      editor.getOriginalEditor().setScrollTop(offset);
+    };
+    // Until the first diff arrives the full file would be laid out; keep the estimate.
+    let ready = false;
     const fit = () => {
-      const h = Math.max(editor.getOriginalEditor().getContentHeight(), editor.getModifiedEditor().getContentHeight());
-      setHeight(Math.max(40, h));
+      if (!ready) return;
+      const h = Math.max(40, editor.getOriginalEditor().getContentHeight(), editor.getModifiedEditor().getContentHeight());
+      setHeight(h);
+      onHeight.current(h);
+      sync();
     };
     const subs = [
       editor.getOriginalEditor().onDidContentSizeChange(fit),
       editor.getModifiedEditor().onDidContentSizeChange(fit),
-      editor.onDidUpdateDiff(fit),
+      editor.onDidUpdateDiff(() => {
+        ready = true;
+        fit();
+      }),
     ];
+    root?.addEventListener("scroll", sync, { passive: true });
+    const resize = new ResizeObserver(() => root && setViewHeight(Math.max(120, root.clientHeight - HEADER_H)));
+    if (root) resize.observe(root);
+    // Horizontal wheel still scrolls the editor sideways.
+    const host = hostRef.current!;
+    const wheel = (e: WheelEvent) => {
+      if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
+      const m = editor.getModifiedEditor();
+      m.setScrollLeft(m.getScrollLeft() + e.deltaX);
+      e.preventDefault();
+    };
+    host.addEventListener("wheel", wheel, { passive: false });
+
     return () => {
+      root?.removeEventListener("scroll", sync);
+      resize.disconnect();
+      host.removeEventListener("wheel", wheel);
       subs.forEach((d) => d.dispose());
       editor.dispose();
       editorRef.current = null;
@@ -206,7 +331,7 @@ function DiffBlock({ entry, version }: { entry: DiffEntry; version: number }) {
     return () => {
       cancelled = true;
     };
-  }, [entry.id, version]);
+  }, [entry.id, entry.stamp ?? version]);
 
   useEffect(() => {
     editorRef.current?.updateOptions({ ...editorOptions(settings), minimap: { enabled: false }, renderSideBySide: settings.diffSideBySide });
@@ -215,7 +340,9 @@ function DiffBlock({ entry, version }: { entry: DiffEntry; version: number }) {
   return (
     <>
       {message && <div className="multi-diff-message">{message}</div>}
-      <div className="multi-diff-host" ref={hostRef} style={{ height, display: message ? "none" : undefined }} />
+      <div className="multi-diff-body" ref={bodyRef} style={{ height, display: message ? "none" : undefined }}>
+        <div className="multi-diff-host" ref={hostRef} style={{ height: Math.min(height, viewHeight) }} />
+      </div>
     </>
   );
 }

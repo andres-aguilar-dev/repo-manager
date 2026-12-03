@@ -8,7 +8,7 @@ import "allotment/dist/style.css";
 import "./styles.css";
 import { useApp } from "./store/app";
 import { useTree } from "./store/tree";
-import { fileStatus, useGit } from "./store/git";
+import { fileStatus, touchPaths, useGit } from "./store/git";
 import { monaco } from "./lib/monaco";
 import { applyCssTheme, getTheme } from "./lib/themes";
 import { basename, isMac } from "./lib/paths";
@@ -196,10 +196,13 @@ function useFsEvents() {
       const target = payload.overflow ? "all" : payload.paths;
       if (payload.overflow || payload.paths.length) {
         useTree.getState().refresh(target);
-        docs.reloadChanged(target);
+        const reload = docs.reloadChanged(target);
+        // After open editors have the new text, which diffs read.
+        if (payload.worktree || payload.git) reload.finally(() => touchPaths(target));
       }
+      // Writes to ignored files (builds, node_modules...) cannot change git status.
       // Changes inside a .git folder may mean a repository was added or removed.
-      useGit.getState().scheduleRefresh(payload.git || payload.overflow);
+      if (payload.git || payload.worktree) useGit.getState().scheduleRefresh(payload.git || payload.overflow);
     });
     const onFocus = () => useGit.getState().scheduleRefresh();
     window.addEventListener("focus", onFocus);

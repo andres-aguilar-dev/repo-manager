@@ -4,7 +4,7 @@ import { fileBadge, groupFiles, KIND_COLOR, useGit } from "../store/git";
 import type { GitFile } from "../lib/ipc";
 import { basename, dirname, isMac, relative } from "../lib/paths";
 import { useContextMenu, type MenuItem } from "./ContextMenu";
-import { HistorySection, openHistory } from "./History";
+import { GraphPane, openHistory } from "./History";
 import {
   ArrowDownIcon,
   ArrowUpIcon,
@@ -20,7 +20,7 @@ import {
   MoreIcon,
   PlusIcon,
   RefreshIcon,
-  RepoIcon,
+  FolderTypeIcon,
   UndoIcon,
 } from "./Icons";
 
@@ -57,17 +57,20 @@ export function GitPanel() {
   const groups = groupFiles(status);
   return (
     <div className="git-panel">
-      {repos.length > 1 && <RepoList />}
-      <BranchHeader />
-      {status.operation && <OperationBanner conflicts={groups.conflicts.length} />}
-      <CommitBox stagedCount={groups.staged.length} changesCount={groups.changes.length} />
-      <div className="git-groups">
-        {groups.conflicts.length > 0 && <FileGroup group="conflicts" title="Merge Changes" files={groups.conflicts} />}
-        {groups.staged.length > 0 && <FileGroup group="staged" title="Staged Changes" files={groups.staged} />}
-        <FileGroup group="changes" title="Changes" files={groups.changes} />
-        {status.files.length === 0 && <div className="git-clean">No changes. Working tree clean.</div>}
-        <HistorySection />
+      {/* Changes scroll on their own; the graph stays docked below. */}
+      <div className="changes-pane">
+        {repos.length > 1 && <RepoList />}
+        <BranchHeader />
+        {status.operation && <OperationBanner conflicts={groups.conflicts.length} />}
+        <CommitBox stagedCount={groups.staged.length} changesCount={groups.changes.length} />
+        <div className="git-groups">
+          {groups.conflicts.length > 0 && <FileGroup group="conflicts" title="Merge Changes" files={groups.conflicts} />}
+          {groups.staged.length > 0 && <FileGroup group="staged" title="Staged Changes" files={groups.staged} />}
+          <FileGroup group="changes" title="Changes" files={groups.changes} />
+          {status.files.length === 0 && <div className="git-clean">No changes. Working tree clean.</div>}
+        </div>
       </div>
+      <GraphPane />
     </div>
   );
 }
@@ -112,7 +115,7 @@ function RepoList() {
               onClick={() => useGit.getState().selectRepo(repo)}
               title={`${repo}${branch ? ` (${branch})` : ""}`}
             >
-              <RepoIcon size={14} />
+              <FolderTypeIcon name={name} open={false} size={16} />
               <span className="repo-name">{name}</span>
               <span className="repo-branch">
                 <GitBranchIcon size={11} />
@@ -395,7 +398,7 @@ function FileRow({ file, group }: { file: GitFile; group: Group }) {
       title={`${file.relPath}${file.origRelPath ? ` ← ${file.origRelPath}` : ""}`}
       data-root={repoRoot}
     >
-      <FileTypeIcon name={basename(file.path)} size={14} />
+      <FileTypeIcon name={basename(file.path)} size={16} />
       <span className={"git-file-name" + (deleted ? " deleted" : "")}>{basename(file.path)}</span>
       <span className="git-file-dir">{dir}</span>
       <div className="git-file-actions" onClick={(e) => e.stopPropagation()}>

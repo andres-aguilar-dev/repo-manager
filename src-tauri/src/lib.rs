@@ -161,6 +161,7 @@ pub fn run() {
             git::git_status,
             git::git_init,
             git::git_file_at,
+            git::git_blobs,
             git::git_stage,
             git::git_unstage,
             git::git_discard,

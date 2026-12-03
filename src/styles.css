@@ -768,6 +768,65 @@ button.status-item:hover {
   min-height: 0;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
+}
+/* Everything above the graph scrolls as one block, like VS Code's Changes view. */
+.changes-pane {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+/* ---- Graph (docked at the bottom of the Git panel) ---------------------------- */
+
+.graph-pane {
+  position: relative;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 25px;
+  max-height: calc(100% - 90px);
+  border-top: 1px solid var(--border);
+  background: var(--bg-side);
+}
+.pane-sash {
+  position: absolute;
+  top: -4px;
+  left: 0;
+  right: 0;
+  height: 7px;
+  z-index: 5;
+  cursor: row-resize;
+}
+.pane-sash::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 3px;
+  height: 2px;
+  background: transparent;
+  transition: background 0.15s 0.1s;
+}
+.pane-sash:hover::after,
+.pane-sash:active::after {
+  background: var(--accent);
+}
+.pane-header {
+  flex-shrink: 0;
+}
+.graph-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-bottom: 6px;
+}
+.graph-cell {
+  flex-shrink: 0;
+  overflow: hidden;
+  display: block;
 }
 .git-empty {
   padding: 16px;
@@ -879,9 +938,6 @@ button.status-item:hover {
 }
 
 .git-groups {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
   padding-bottom: 12px;
 }
 .git-clean {
@@ -895,9 +951,12 @@ button.status-item:hover {
   height: 24px;
   padding: 0 8px 0 6px;
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
+  color: var(--fg);
+}
+.git-group-header > svg {
   color: var(--fg-muted);
 }
 .git-group-header:hover {
@@ -930,7 +989,7 @@ button.status-item:hover {
   align-items: center;
   gap: 6px;
   height: var(--row-h);
-  padding: 0 10px 0 26px;
+  padding: 0 10px 0 22px;
   white-space: nowrap;
 }
 .git-file:hover {
@@ -940,14 +999,18 @@ button.status-item:hover {
   background: var(--bg-active);
 }
 .git-file-name {
-  flex-shrink: 0;
+  flex-shrink: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .git-file-name.deleted {
   text-decoration: line-through;
-  opacity: 0.8;
+  color: var(--git-deleted);
+  opacity: 0.85;
 }
 .git-file-dir {
-  flex: 1;
+  flex: 1 1 0;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1242,34 +1305,52 @@ button.status-item:hover {
   overflow: hidden;
 }
 .ref-badge {
-  padding: 0 5px;
-  height: 16px;
-  line-height: 16px;
-  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 6px;
+  height: 17px;
+  border-radius: 9px;
   font-size: 10.5px;
+  font-weight: 500;
   white-space: nowrap;
+  max-width: 130px;
+  background: color-mix(in srgb, var(--fg-muted) 22%, transparent);
+  color: var(--fg);
+}
+.ref-badge.icon-only {
+  padding: 0;
+  width: 17px;
+  justify-content: center;
+}
+.commit-row .ref-badges {
+  flex-shrink: 0;
+  max-width: 50%;
+}
+.commit-row .ref-badge {
+  max-width: 110px;
+}
+.ref-badge > span {
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 120px;
-  background: var(--bg-active);
-  color: var(--fg-muted);
+}
+.ref-badge > svg {
+  flex-shrink: 0;
 }
 .ref-badge.head {
-  background: color-mix(in srgb, var(--accent) 22%, transparent);
-  color: var(--fg);
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+.ref-badge.branch {
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
 }
 .ref-badge.remote {
-  background: color-mix(in srgb, var(--git-modified) 18%, transparent);
-  color: var(--fg);
+  background: color-mix(in srgb, #e8a33d 32%, transparent);
 }
 .ref-badge.tag {
-  background: color-mix(in srgb, var(--git-added) 18%, transparent);
-  color: var(--fg);
+  background: color-mix(in srgb, #3fbf9b 30%, transparent);
 }
 
-.git-group.history {
-  margin-top: 6px;
-}
 .history-expand {
   width: 20px;
   height: 20px;
@@ -1279,7 +1360,7 @@ button.status-item:hover {
   align-items: center;
   gap: 6px;
   height: var(--row-h);
-  padding: 0 10px 0 22px;
+  padding: 0 10px 0 8px;
   white-space: nowrap;
 }
 .commit-row:hover {
@@ -1290,7 +1371,7 @@ button.status-item:hover {
 }
 .commit-subject {
   flex: 1;
-  min-width: 0;
+  min-width: 50px;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -1558,11 +1639,8 @@ button.status-item:hover {
 /* ---- Repositories (several in one folder) ------------------------------------- */
 
 .repo-list {
-  flex-shrink: 0;
   border-bottom: 1px solid var(--border);
   padding-bottom: 4px;
-  max-height: 40%;
-  overflow: auto;
 }
 .repo-row {
   display: flex;
@@ -1642,7 +1720,13 @@ button.status-item:hover {
 .multi-diff-header:hover {
   background: var(--bg-hover);
 }
+.multi-diff-body {
+  position: relative;
+}
+/* Only as tall as the visible area; sticks under the file header while the section scrolls. */
 .multi-diff-host {
+  position: sticky;
+  top: 29px;
   width: 100%;
 }
 .multi-diff-placeholder {
@@ -1659,4 +1743,11 @@ button.status-item:hover {
   gap: 6px;
   font-size: 12px;
   flex-shrink: 0;
+}
+
+/* Material Icon Theme icons (files and folders). */
+.material-icon {
+  display: block;
+  flex-shrink: 0;
+  user-select: none;
 }

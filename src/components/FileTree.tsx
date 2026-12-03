@@ -6,7 +6,7 @@ import { errorMessage, fsApi, type DirEntry } from "../lib/ipc";
 import { basename, dirname, isInside, join, relative } from "../lib/paths";
 import * as docs from "../lib/docs";
 import { useContextMenu, type MenuItem } from "./ContextMenu";
-import { ChevronDownIcon, ChevronRightIcon, FileTypeIcon, FolderIcon, FolderOpenIcon } from "./Icons";
+import { ChevronDownIcon, ChevronRightIcon, FileTypeIcon, FolderTypeIcon } from "./Icons";
 
 export interface TreeDecoration {
   color: string;
@@ -185,11 +185,7 @@ function TreeRow(props: {
         {entry.isDir ? open ? <ChevronDownIcon size={14} /> : <ChevronRightIcon size={14} /> : null}
       </span>
       {entry.isDir ? (
-        open ? (
-          <FolderOpenIcon size={15} className="tree-folder" />
-        ) : (
-          <FolderIcon size={15} className="tree-folder" />
-        )
+        <FolderTypeIcon name={entry.name} open={open} />
       ) : (
         <FileTypeIcon name={entry.name} />
       )}
@@ -229,7 +225,7 @@ function NameInput(props: { depth: number; icon: "file" | "folder"; initial: str
   return (
     <div className="tree-row editing" style={{ paddingLeft: 8 + props.depth * 12 }}>
       <span className="tree-chevron" />
-      {props.icon === "folder" ? <FolderIcon size={15} className="tree-folder" /> : <FileTypeIcon name={value} />}
+      {props.icon === "folder" ? <FolderTypeIcon name={value} open={false} /> : <FileTypeIcon name={value} />}
       <input
         ref={ref}
         className="tree-input"

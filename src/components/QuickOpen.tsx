@@ -30,7 +30,7 @@ export function QuickOpen() {
     id: rel,
     label: basename(rel),
     detail: dirname(rel) === rel ? "" : dirname(rel),
-    icon: <FileTypeIcon name={basename(rel)} size={14} />,
+    icon: <FileTypeIcon name={basename(rel)} size={16} />,
   }));
 
   return (

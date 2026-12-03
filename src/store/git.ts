@@ -94,8 +94,10 @@ interface GitState {
   /** False until the first search for repositories finishes. */
   discovered: boolean;
   decorations: Map<string, Decoration>;
-  /** Increments after every refresh so diff views can reload. */
+  /** Increments when any repository's status changes, so views can reload. */
   version: number;
+  /** Increments when a changed file is written on disk (see `touchStamp`). */
+  touchVersion: number;
   busy: string | null;
   message: string;
   amend: boolean;
@@ -128,6 +130,36 @@ let refreshTimer: ReturnType<typeof setTimeout> | undefined;
 let rediscoverPending = false;
 let refreshing = false;
 let refreshAgain = false;
+/** Status of the last refresh, to skip updates when nothing changed. */
+let lastStatuses = "";
+/** Something in a `.git` folder changed (refs, tags...): bump `version` anyway. */
+let gitChanged = false;
+
+/** Per changed file, how many times it was written since it appeared. */
+const touches = new Map<string, number>();
+let touchEpoch = 0;
+
+/**
+ * Records writes to working-tree files. Only files with git changes are
+ * tracked: the others have no diff open, and a new one loads fresh anyway.
+ */
+export function touchPaths(paths: string[] | "all") {
+  const { statuses } = useGit.getState();
+  if (paths === "all") {
+    touchEpoch++;
+  } else {
+    const changed = new Set(Object.values(statuses).flatMap((s) => s.files.map((f) => f.path)));
+    paths = paths.filter((p) => changed.has(p));
+    if (!paths.length) return;
+    for (const p of paths) touches.set(p, (touches.get(p) ?? 0) + 1);
+  }
+  useGit.setState((s) => ({ touchVersion: s.touchVersion + 1 }));
+}
+
+/** Changes whenever the working-tree file at `path` is written. */
+export function touchStamp(path: string): string {
+  return `${touchEpoch}.${touches.get(path) ?? 0}`;
+}
 
 /** The repository containing `path` (the innermost one for nested repositories). */
 export function repoFor(path: string): string | null {
@@ -184,6 +216,7 @@ export const useGit = create<GitState>((set, get) => {
     discovered: false,
     decorations: new Map(),
     version: 0,
+    touchVersion: 0,
     busy: null,
     message: "",
     amend: false,
@@ -212,6 +245,12 @@ export const useGit = create<GitState>((set, get) => {
           const status = results[i];
           if (status?.isRepo) statuses[r] = status;
         });
+        const key = JSON.stringify(statuses);
+        if (key === lastStatuses && !gitChanged) return;
+        lastStatuses = key;
+        gitChanged = false;
+        const paths = new Set(Object.values(statuses).flatMap((s) => s.files.map((f) => f.path)));
+        for (const p of touches.keys()) if (!paths.has(p)) touches.delete(p);
         set((s) => ({
           statuses,
           status: s.current ? (statuses[s.current] ?? null) : null,
@@ -229,6 +268,7 @@ export const useGit = create<GitState>((set, get) => {
 
     scheduleRefresh(rediscover = false) {
       rediscoverPending ||= rediscover;
+      gitChanged ||= rediscover;
       clearTimeout(refreshTimer);
       refreshTimer = setTimeout(() => {
         if (rediscoverPending) {
@@ -284,6 +324,8 @@ export const useGit = create<GitState>((set, get) => {
     },
 
     reset() {
+      lastStatuses = "";
+      touches.clear();
       set({
         repos: [],
         statuses: {},
