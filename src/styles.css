@@ -941,7 +941,7 @@ button.status-item:hover {
   padding-bottom: 12px;
 }
 .git-clean {
-  padding: 4px 16px;
+  padding: 4px 24px;
   color: var(--fg-muted);
 }
 .git-group-header {
@@ -1328,7 +1328,7 @@ button.status-item:hover {
   max-width: 50%;
 }
 .commit-row .ref-badge {
-  max-width: 110px;
+  max-width: 92px;
 }
 .ref-badge > span {
   overflow: hidden;
@@ -1377,8 +1377,11 @@ button.status-item:hover {
 }
 .commit-age {
   flex-shrink: 0;
+  min-width: 22px;
+  text-align: right;
   color: var(--fg-dim);
   font-size: 11px;
+  font-variant-numeric: tabular-nums;
 }
 .commit-more {
   display: block;
