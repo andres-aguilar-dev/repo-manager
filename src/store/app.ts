@@ -4,6 +4,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import * as docs from "../lib/docs";
 import { appApi, errorMessage, fsApi, settingsApi } from "../lib/ipc";
 import { basename, dirname, isInside } from "../lib/paths";
+import { isImagePath } from "../lib/images";
 import { DEFAULT_SETTINGS, MAX_ZOOM_LEVEL, MIN_ZOOM_LEVEL, normalizeSettings, type Settings } from "../lib/settings";
 import { useTree } from "./tree";
 
@@ -188,6 +189,7 @@ export const useApp = create<AppState>((set, get) => {
   };
 
   const loadTab = async (tab: FileTab) => {
+    if (isImagePath(tab.path)) return; // shown by ImageView, no text model
     try {
       const res = await docs.openDoc(tab.path);
       if (res.kind === "binary") {

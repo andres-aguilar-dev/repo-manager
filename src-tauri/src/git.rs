@@ -360,6 +360,32 @@ pub async fn git_blobs(root: String, oids: Vec<String>) -> Result<Vec<Blob>, Str
     blocking(move || read_blobs(Path::new(&root), &oids)).await
 }
 
+/// `git show` argument for `path` at `rev` (see `git_file_at`).
+fn rev_spec(repo: &Repo, path: &str, rev: &str) -> Result<String, String> {
+    let rel = Path::new(path)
+        .strip_prefix(&repo.root)
+        .map_err(|_| "File is outside the repository".to_string())?
+        .to_string_lossy()
+        .replace('\\', "/");
+    Ok(match rev {
+        "HEAD" => format!("HEAD:{rel}"),
+        "INDEX" => format!(":{rel}"),
+        "BASE" => format!(":1:{rel}"),
+        "OURS" => format!(":2:{rel}"),
+        "THEIRS" => format!(":3:{rel}"),
+        other if is_hash(other) => format!("{other}:{rel}"),
+        other => return Err(format!("Unknown revision {other}")),
+    })
+}
+
+fn show(repo: &Repo, spec: &str) -> Result<Option<Vec<u8>>, String> {
+    let out = git(&repo.root)
+        .args(["show", spec])
+        .output()
+        .map_err(|e| e.to_string())?;
+    Ok(out.status.success().then_some(out.stdout))
+}
+
 /// Content of `path` at a revision: "HEAD", "INDEX", a conflict stage
 /// ("BASE", "OURS", "THEIRS") or a commit hash. `None` when the file does not
 /// exist there.
@@ -367,28 +393,19 @@ pub async fn git_blobs(root: String, oids: Vec<String>) -> Result<Vec<Blob>, Str
 pub async fn git_file_at(root: String, path: String, rev: String) -> Result<Option<String>, String> {
     blocking(move || {
         let repo = require_repo(&root)?;
-        let rel = Path::new(&path)
-            .strip_prefix(&repo.root)
-            .map_err(|_| "File is outside the repository".to_string())?
-            .to_string_lossy()
-            .replace('\\', "/");
-        let spec = match rev.as_str() {
-            "HEAD" => format!("HEAD:{rel}"),
-            "INDEX" => format!(":{rel}"),
-            "BASE" => format!(":1:{rel}"),
-            "OURS" => format!(":2:{rel}"),
-            "THEIRS" => format!(":3:{rel}"),
-            other if is_hash(other) => format!("{other}:{rel}"),
-            other => return Err(format!("Unknown revision {other}")),
-        };
-        let out = git(&repo.root)
-            .args(["show", &spec])
-            .output()
-            .map_err(|e| e.to_string())?;
-        if !out.status.success() {
-            return Ok(None);
-        }
-        Ok(Some(String::from_utf8_lossy(&out.stdout).into_owned()))
+        let spec = rev_spec(&repo, &path, &rev)?;
+        Ok(show(&repo, &spec)?.map(|bytes| String::from_utf8_lossy(&bytes).into_owned()))
+    })
+    .await
+}
+
+/// Raw bytes of `path` at `rev` (images). Empty when the file does not exist there.
+#[tauri::command]
+pub async fn git_file_bytes(root: String, path: String, rev: String) -> Result<tauri::ipc::Response, String> {
+    blocking(move || {
+        let repo = require_repo(&root)?;
+        let spec = rev_spec(&repo, &path, &rev)?;
+        Ok(tauri::ipc::Response::new(show(&repo, &spec)?.unwrap_or_default()))
     })
     .await
 }

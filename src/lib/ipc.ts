@@ -26,6 +26,8 @@ export const fsApi = {
   listDir: (path: string) => invoke<DirEntry[]>("list_dir", { path }),
   listFiles: (root: string) => invoke<string[]>("list_files", { root }),
   readFile: (path: string) => invoke<FileContent>("read_file", { path }),
+  /** Raw bytes of a file (images). */
+  readBytes: (path: string) => invoke<ArrayBuffer>("read_bytes", { path }),
   writeFile: (path: string, content: string) => invoke<void>("write_file", { path, content }),
   createFile: (path: string) => invoke<void>("create_file", { path }),
   createDir: (path: string) => invoke<void>("create_dir", { path }),
@@ -137,6 +139,8 @@ export const gitApi = {
   status: (root: string) => invoke<GitStatus>("git_status", { root }),
   init: (root: string) => invoke<void>("git_init", { root }),
   fileAt: (root: string, path: string, rev: GitRev) => invoke<string | null>("git_file_at", { root, path, rev }),
+  /** Raw bytes of a file at a revision; empty when it does not exist there. */
+  fileBytes: (root: string, path: string, rev: GitRev) => invoke<ArrayBuffer>("git_file_bytes", { root, path, rev }),
   blobs: (root: string, oids: string[]) => invoke<GitBlob[]>("git_blobs", { root, oids }),
   stage: (root: string, paths: string[]) => invoke<void>("git_stage", { root, paths }),
   unstage: (root: string, paths: string[]) => invoke<void>("git_unstage", { root, paths }),

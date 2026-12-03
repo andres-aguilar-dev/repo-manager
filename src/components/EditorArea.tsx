@@ -8,6 +8,8 @@ import { DiffView } from "./DiffView";
 import { CommitView } from "./CommitView";
 import { ChangesView } from "./ChangesView";
 import { ConflictBar } from "./ConflictBar";
+import { DiffImage, FILE_ONLY, ImageView } from "./ImageView";
+import { isImagePath } from "../lib/images";
 import { fileStatus, useGit } from "../store/git";
 import {
   ArrowDownIcon,
@@ -34,8 +36,9 @@ export function EditorArea() {
         {!tab && <EmptyEditor />}
         {tab?.error && <div className="editor-message">{tab.error}</div>}
         {tab && !tab.error && tab.binary && <div className="editor-message">This file is binary and cannot be shown.</div>}
-        {tab?.kind === "file" && !tab.error && !tab.binary && <CodeEditor path={tab.path} />}
-        {tab?.kind === "diff" && <DiffView key={tab.id} tab={tab} />}
+        {tab?.kind === "file" && !tab.error && !tab.binary &&
+          (isImagePath(tab.path) ? <ImageView key={tab.id} path={tab.path} sources={FILE_ONLY} /> : <CodeEditor path={tab.path} />)}
+        {tab?.kind === "diff" && (isImagePath(tab.path) ? <DiffImage key={tab.id} tab={tab} /> : <DiffView key={tab.id} tab={tab} />)}
         {tab?.kind === "commit" && <CommitView key={tab.id} tab={tab} />}
         {tab?.kind === "changes" && <ChangesView key={tab.id} tab={tab} />}
       </div>

@@ -125,6 +125,19 @@ pub fn read_file(path: String) -> Result<FileContent, String> {
     })
 }
 
+/// Raw bytes of a file (images), sent as a binary IPC response, not JSON.
+#[tauri::command]
+pub fn read_bytes(path: String) -> Result<tauri::ipc::Response, String> {
+    let size = fs::metadata(&path).map_err(err)?.len();
+    if size > MAX_FILE_SIZE {
+        return Err(format!(
+            "File is too large to open ({} MB)",
+            size / 1024 / 1024
+        ));
+    }
+    fs::read(&path).map(tauri::ipc::Response::new).map_err(err)
+}
+
 #[tauri::command]
 pub fn write_file(path: String, content: String) -> Result<(), String> {
     fs::write(path, content).map_err(err)
