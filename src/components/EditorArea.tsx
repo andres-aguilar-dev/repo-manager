@@ -47,13 +47,14 @@ function EmptyEditor() {
   const root = useApp((s) => s.root);
   const repo = useGit((s) => s.current);
   const status = useGit((s) => s.status);
-  const hints: [string, string, ReactNode][] = [
-    ["Go to File", `${mod}P`, <FileIcon size={16} />],
-    ["Files", `${mod}⇧E`, <FolderIcon size={16} />],
-    ["Source Control", `${mod}⇧G`, <GitBranchIcon size={16} />],
-    ["Toggle Terminal", `${mod}J`, <SquareTerminalIcon size={16} />],
-    ["Toggle Sidebar", `${mod}B`, <PanelLeftIcon size={16} />],
-    ["Settings", `${mod},`, <GearIcon size={16} />],
+  const app = useApp.getState();
+  const hints: [string, string, ReactNode, () => void][] = [
+    ["Go to File", `${mod}P`, <FileIcon size={16} />, () => app.setModal("quickOpen")],
+    ["Files", `${mod}⇧E`, <FolderIcon size={16} />, () => app.setSidebar("files")],
+    ["Source Control", `${mod}⇧G`, <GitBranchIcon size={16} />, () => app.setSidebar("git")],
+    ["Toggle Terminal", `${mod}J`, <SquareTerminalIcon size={16} />, () => app.togglePanel()],
+    ["Toggle Sidebar", `${mod}B`, <PanelLeftIcon size={16} />, () => app.toggleSidebar()],
+    ["Settings", `${mod},`, <GearIcon size={16} />, () => app.setModal("settings")],
   ];
   const name = basename(repo ?? root ?? "");
   return (
@@ -65,12 +66,12 @@ function EmptyEditor() {
         {name && <div className="empty-name">{name}</div>}
         {status && status.repoRoot === repo && <SyncState status={status} />}
         <div className="shortcut-list">
-          {hints.map(([label, keys, icon]) => (
-            <div key={label} className="shortcut">
+          {hints.map(([label, keys, icon, run]) => (
+            <button key={label} className="shortcut" onClick={run}>
               <span className="shortcut-icon">{icon}</span>
               <span className="shortcut-label">{label}</span>
               <kbd>{keys}</kbd>
-            </div>
+            </button>
           ))}
         </div>
       </div>
