@@ -1328,7 +1328,7 @@ button.status-item:hover {
   max-width: 50%;
 }
 .commit-row .ref-badge {
-  max-width: 92px;
+  max-width: 110px;
 }
 .ref-badge > span {
   overflow: hidden;
