@@ -12,6 +12,9 @@ export default defineConfig({
       "monaco-esm": fileURLToPath(new URL("./node_modules/monaco-editor/esm/vs", import.meta.url)),
     },
   },
+  // The dev pre-bundler turns "?worker" imports of aliased paths into plain
+  // modules (no default export), which breaks Monaco in `npm run dev`.
+  optimizeDeps: { exclude: ["monaco-esm/editor/editor.worker.js?worker"] },
   clearScreen: false,
   server: {
     port: 1420,
