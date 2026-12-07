@@ -9,7 +9,7 @@ import "./styles.css";
 import { useApp } from "./store/app";
 import { useTree } from "./store/tree";
 import { fileStatus, touchPaths, useGit } from "./store/git";
-import { monaco } from "./lib/monaco";
+import { monaco, toggleComment } from "./lib/monaco";
 import { applyCssTheme, getTheme } from "./lib/themes";
 import { basename, isMac } from "./lib/paths";
 import { zoomFactor } from "./lib/settings";
@@ -51,6 +51,11 @@ function useGlobalShortcuts() {
         useTerminals.getState().newTerminal();
       } else if (mod && e.key === "\\" && document.activeElement?.closest(".terminal-panel")) {
         useTerminals.getState().split();
+      }
+      // ⌘/ toggles comments. "/" is Shift+7 on Spanish layouts, where Monaco's own
+      // binding (the US "/" key) never fires.
+      else if (mod && !e.altKey && (e.key === "/" || (e.shiftKey && e.code === "Digit7" && (e.key === "7" || e.key === "/")))) {
+        handled = toggleComment();
       }
       else if (mod && e.shiftKey && key === "e") app.setSidebar("files");
       else if (mod && e.shiftKey && key === "g") app.setSidebar("git");
