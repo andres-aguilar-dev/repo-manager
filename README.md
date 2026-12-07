@@ -12,6 +12,7 @@ Built with [Tauri 2](https://tauri.app) (Rust) + React + TypeScript, using [Mona
 - Create, rename, delete (to Trash), copy path; keyboard navigation (arrows, Enter, F2, ⌘⌫)
 - Go to file with fuzzy search (⌘P)
 - Reloads files changed on disk; restores the last folder and open tabs
+- Change bars in the gutter, like VS Code: green for added lines, orange for modified ones and a red mark where lines were removed, compared with the file in git (staged changes stop showing)
 - Toggle comments with ⌘/ (⌘⇧7 on Spanish keyboards too), using each language's own syntax: line comments (`//`, `#`, `--`…) or block comments where there are none (`<!-- -->`, `/* */`)
 - `.env` files are highlighted: commented-out variables are dimmed, active ones show key and value colors. JSON, TOML, Makefile and ignore files get highlighting and comments as well
 

@@ -1890,3 +1890,31 @@ button.status-item:hover {
   color: var(--fg-muted);
   border-top: 1px solid var(--border);
 }
+
+/* ---- Change bars in the editor gutter (changes not yet in git) ----------------- */
+
+.monaco-editor .quick-diff {
+  margin-left: 3px;
+}
+.monaco-editor .quick-diff-added,
+.monaco-editor .quick-diff-modified {
+  border-left: 3px solid var(--git-added);
+}
+.monaco-editor .quick-diff-modified {
+  border-left-color: var(--git-modified);
+}
+/* Removed lines: a small triangle on the boundary below the line. */
+.monaco-editor .quick-diff-deleted::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: -4px;
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  border-left: 5px solid var(--git-deleted);
+  z-index: 1;
+}
+.monaco-editor .quick-diff-deleted.quick-diff-top::after {
+  top: -4px;
+  bottom: auto;
+}

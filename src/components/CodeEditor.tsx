@@ -4,6 +4,7 @@ import * as docs from "../lib/docs";
 import { useApp } from "../store/app";
 import type { Settings } from "../lib/settings";
 import { attachConflictDecorations, registerConflictLenses } from "../lib/conflicts";
+import { attachQuickDiff } from "../lib/quickDiff";
 
 registerConflictLenses();
 
@@ -70,6 +71,7 @@ export function CodeEditor({ path }: { path: string }) {
     editorRef.current = editor;
     activeEditor = editor;
     const detachConflicts = attachConflictDecorations(editor);
+    const detachQuickDiff = attachQuickDiff(editor);
     const report = () => {
       const pos = editor.getPosition();
       useApp.getState().setCursor(pos ? { line: pos.lineNumber, column: pos.column } : null, languageName(editor.getModel()));
@@ -79,6 +81,7 @@ export function CodeEditor({ path }: { path: string }) {
       if (currentPath.current) viewStates.set(currentPath.current, editor.saveViewState());
       subs.forEach((s) => s.dispose());
       detachConflicts();
+      detachQuickDiff();
       editor.dispose();
       editorRef.current = null;
       if (activeEditor === editor) activeEditor = null;
